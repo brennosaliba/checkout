@@ -9,9 +9,9 @@
 # Extras: adultos=2 quartos=1 estrelas=3
 #   estrelas=3 aceita 3 estrelas naquela cidade, desde que a nota seja 8,5 ou mais.
 
-Nova York
+Nova York estrelas=3
 Belo Horizonte
 Casablanca
 Marrakech
-Paris
+Paris estrelas=3
 Cairo agora
