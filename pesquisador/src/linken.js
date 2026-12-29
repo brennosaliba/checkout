@@ -87,6 +87,23 @@ class Linken {
     return porta;
   }
 
+  // O /sessions/start responde antes de o navegador terminar de abrir: espera a porta atender.
+  async esperarNavegador(porta, limiteMs = 60000) {
+    const fim = Date.now() + limiteMs;
+    let erro = '';
+    for (;;) {
+      for (const host of ['127.0.0.1', 'localhost']) {
+        try {
+          const r = await fetch(`http://${host}:${porta}/json/version`, { signal: AbortSignal.timeout(3000) });
+          if (r.ok) return `http://${host}:${porta}`;
+          erro = `HTTP ${r.status}`;
+        } catch (e) { erro = e.cause?.code || e.message; }
+      }
+      if (Date.now() > fim) throw new Error(`o navegador não respondeu na porta ${porta} em ${limiteMs / 1000}s (${erro})`);
+      await new Promise((ok) => setTimeout(ok, 1000));
+    }
+  }
+
   parar(sessao) { return this.chamar('POST', '/sessions/stop', { uuid: sessao.uuid }); }
 }
 module.exports = { Linken, resolverEscolha };

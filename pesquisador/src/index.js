@@ -93,7 +93,7 @@ async function main() {
       try {
         const porta = await linken.iniciar(s);
         abertas.push(s);
-        const n = await chromium.connectOverCDP(`http://127.0.0.1:${porta}`);
+        const n = await chromium.connectOverCDP(await linken.esperarNavegador(porta));
         navegadores.push(n);
         navs.push(new Navegador(n.contexts()[0] || (await n.newContext()), cfg, s.name));
         console.log(`Sessão "${s.name}" aberta`);

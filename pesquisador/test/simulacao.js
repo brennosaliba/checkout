@@ -81,8 +81,9 @@ function linkenFalso() {
     if (!s) return ok({ error: 'not found' }, 404);
     if (req.url === '/sessions/start') {
       const p = porta++;
-      abertos[s.uuid] = await chromium.launch({ executablePath: CHROME, args: [`--remote-debugging-port=${p}`] });
       s.status = 'running';
+      // Como no programa de verdade: responde antes de o navegador estar no ar.
+      setTimeout(async () => { abertos[s.uuid] = await chromium.launch({ executablePath: CHROME, args: [`--remote-debugging-port=${p}`] }); }, 2500);
       return ok({ debug_port: p, uuid: s.uuid });
     }
     if (req.url === '/sessions/stop') { await abertos[s.uuid]?.close(); delete abertos[s.uuid]; s.status = 'stopped'; return ok({}); }
