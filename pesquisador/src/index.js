@@ -6,15 +6,15 @@ const { lerEntrada } = require('./entrada');
 const { Linken } = require('./linken');
 const { Navegador } = require('./navegador');
 const { Fila } = require('./fila');
-const { motivoDescarte, juntar, analisar, classificar } = require('./ranking');
+const { motivoDescarte, juntar, analisar, classificar, precosPorJanela } = require('./ranking');
 const { melhoresVoos } = require('./voos');
 const { montarHtml, gerarPdf } = require('./relatorio');
-const SITES = [require('./booking'), require('./expedia')];
+const SITES = [require('./booking'), require('./expedia'), require('./hotels')];
 
 async function pesquisarVoo(fila, p) {
   const tag = `[voo ${p.origem}-${p.destino}]`;
   const avisos = [];
-  const porSite = await Promise.all(SITES.map((s) => fila.usar(async (nav) => {
+  const porSite = await Promise.all(SITES.filter((s) => s.buscarVoos).map((s) => fila.usar(async (nav) => {
     try {
       const r = await s.buscarVoos(nav, p, cfg);
       console.log(`${tag} ${s.nome}: ${r.length} voos`);
@@ -25,24 +25,45 @@ async function pesquisarVoo(fila, p) {
   return { ...p, voos: porSite.flat().sort((a, b) => a.preco.valor - b.preco.valor), avisos };
 }
 
+// Fica com a data mais barata de cada hotel entre as janelas pesquisadas.
+function melhorData(h, p) {
+  const mesma = h.precos.filter((x) => x.preco.moeda === h.precos[0].preco.moeda);
+  const m = mesma.reduce((a, b) => (b.preco.valor < a.preco.valor ? b : a), mesma[0]);
+  return m ? { ...h, preco: m.preco, entrada: m.entrada, saida: m.saida, urlDatas: m.urlDatas } : { ...h, entrada: p.janelas[0].entrada, saida: p.janelas[0].saida };
+}
+
 async function pesquisarHotel(fila, p) {
   const tag = `[hotéis ${p.cidade}]`;
-  const [avisos, descartes, listas] = [[], {}, {}];
+  const [avisos, descartes, contados] = [[], {}, new Set()];
   const passa = (h) => {
     const m = motivoDescarte(h, cfg);
-    if (m) descartes[m] = (descartes[m] || 0) + 1;
+    if (m && !contados.has(h.site + h.url)) { contados.add(h.site + h.url); descartes[m] = (descartes[m] || 0) + 1; }
     return !m;
   };
-  await Promise.all(SITES.map((s) => fila.usar(async (nav) => {
-    listas[s.nome] = [];
+  // Uma busca por site e por janela de datas: cada lista já traz o preço de todos os hotéis.
+  const porSite = new Map(SITES.map((s) => [s.nome, new Map()]));
+  const falhas = new Map(SITES.map((s) => [s.nome, []]));
+  await Promise.all(SITES.flatMap((s) => p.janelas.map((j) => fila.usar(async (nav) => {
     try {
-      const r = await s.buscarHoteis(nav, p, cfg);
-      listas[s.nome] = r.filter(passa);
-      console.log(`${tag} ${s.nome}: ${r.length} hotéis, ${listas[s.nome].length} passaram no filtro`);
-    } catch (e) { console.log(`${tag} ${s.nome}: falhou, ${e.message}`); avisos.push(`${s.nome}: ${e.message}`); }
-  })));
+      const r = await s.buscarHoteis(nav, { ...p, ...j, maximo: p.flex ? 30 : 60 }, cfg);
+      const mapa = porSite.get(s.nome);
+      for (const h of r) {
+        const atual = mapa.get(h.url) || { ...h, preco: null, precos: [] };
+        if (h.preco) atual.precos.push({ ...j, preco: h.preco, urlDatas: h.urlDatas });
+        for (const k of ['nota', 'reviews', 'estrelas', 'foto']) atual[k] ??= h[k];
+        mapa.set(h.url, atual);
+      }
+      console.log(`${tag} ${s.nome} ${j.entrada}: ${r.length} hotéis`);
+    } catch (e) { console.log(`${tag} ${s.nome} ${j.entrada}: falhou, ${e.message}`); falhas.get(s.nome).push(e.message); }
+  }))));
+  for (const [site, f] of falhas) {
+    if (f.length === p.janelas.length) avisos.push(`${site}: ${f[0]}`);
+    else if (f.length) avisos.push(`${site}: ${f.length} de ${p.janelas.length} datas não carregaram (${f[0]}).`);
+  }
+  const listas = SITES.map((s) => [...porSite.get(s.nome).values()].map((h) => melhorData(h, p)).filter(passa));
+
   // Primeira peneira só com o que aparece na busca; depois entra em cada finalista.
-  const finalistas = classificar(juntar(listas.Booking, listas.Expedia, p.cidade).map(analisar)).slice(0, cfg.maxHoteis);
+  const finalistas = classificar(juntar(listas, p.cidade).map(analisar)).slice(0, cfg.maxHoteis);
   const prontos = await Promise.all(finalistas.map(async (h) => {
     const ofertas = (await Promise.all(h.ofertas.map((o) => fila.usar(async (nav) => {
       console.log(`${tag} abrindo ${o.nome} (${o.site})`);
@@ -56,6 +77,7 @@ async function pesquisarHotel(fila, p) {
     })))).filter(Boolean);
     if (!ofertas.length) return null;
     const pronto = analisar({ nome: h.nome, ofertas });
+    pronto.janelas = precosPorJanela(pronto);
     pronto.fotos = [];
     // Uma tentativa por foto, até conseguir 3.
     await fila.usar(async (nav) => {
@@ -72,7 +94,7 @@ async function pesquisarHotel(fila, p) {
 
 async function main() {
   const arquivo = path.resolve(process.argv[2] || path.join(__dirname, '..', 'viagens.txt'));
-  const { pesquisas, erros } = lerEntrada(fs.readFileSync(arquivo, 'utf8'), { adultos: cfg.adultos });
+  const { pesquisas, erros } = lerEntrada(fs.readFileSync(arquivo, 'utf8'), cfg);
   if (erros.length) throw new Error(`Corrija o arquivo ${arquivo}:\n${erros.join('\n')}`);
   if (!pesquisas.length) throw new Error(`Não tem nenhuma pesquisa em ${arquivo}`);
 
@@ -100,7 +122,8 @@ async function main() {
       } catch (e) { console.log(`Sessão "${s.name}" ficou de fora: ${e.message}`); }
     }
     if (!navs.length) throw new Error('Nenhuma sessão abriu.');
-    console.log(`Pesquisando com ${navs.length} sessão(ões) em paralelo\n`);
+    const buscas = pesquisas.reduce((t, p) => t + (p.tipo === 'voo' ? 2 : p.janelas.length * SITES.length), 0);
+    console.log(`${pesquisas.length} pesquisa(s), cerca de ${buscas} buscas mais as páginas dos hotéis finalistas, em ${navs.length} sessão(ões)\n`);
     const fila = new Fila(navs);
     resultados = await Promise.all(pesquisas.map((p) => (p.tipo === 'voo' ? pesquisarVoo : pesquisarHotel)(fila, p)));
   } finally { await encerrar(); }

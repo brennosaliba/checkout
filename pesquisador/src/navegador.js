@@ -49,6 +49,18 @@ class Navegador {
     if (await b.isVisible().catch(() => false)) await b.click({ timeout: 3000 }).catch(() => {});
   }
 
+  // Desce a página aos poucos, como quem está lendo, em vez de pular direto para o fim.
+  async rolar(pagina, telas = 6) {
+    const rapido = this.cfg.pausaMs < 500;
+    for (let i = 0; i < telas; i++) {
+      const fim = await pagina.evaluate(() => window.innerHeight + window.scrollY >= document.body.scrollHeight - 50).catch(() => true);
+      if (fim) break;
+      await pagina.mouse.wheel(0, 450 + Math.random() * 500).catch(() => {});
+      await dormir(rapido ? 20 : 250 + Math.random() * 650);
+    }
+    await dormir(Math.min(1200, this.cfg.pausaMs) * (0.5 + Math.random()));
+  }
+
   // Espera a lista aparecer e rola até parar de crescer.
   async carregarLista(pagina, seletor, { maximo = 60, botaoMais } = {}) {
     await pagina.locator(seletor).first().waitFor({ timeout: this.cfg.esperaMs }).catch(() => {});
@@ -61,8 +73,7 @@ class Navegador {
       parado = n === antes ? parado + 1 : 0;
       antes = n;
       if (!n && parado) break;
-      await pagina.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      await dormir(Math.min(1500, this.cfg.pausaMs));
+      await this.rolar(pagina);
       if (botaoMais) {
         const b = pagina.locator('button').filter({ hasText: botaoMais }).first();
         if (await b.isVisible().catch(() => false)) await b.click({ timeout: 3000 }).catch(() => {});

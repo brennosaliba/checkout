@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { lerEntrada } = require('../src/entrada');
+const { lerEntrada, gerarJanelas } = require('../src/entrada');
 const t = require('../src/texto');
 const { resolverEscolha } = require('../src/linken');
-const { motivoDescarte, juntar, analisar, classificar } = require('../src/ranking');
+const { motivoDescarte, juntar, analisar, classificar, precosPorJanela } = require('../src/ranking');
 const { lerVoo, melhoresVoos } = require('../src/voos');
 const booking = require('../src/booking');
 const expedia = require('../src/expedia');
@@ -20,14 +20,31 @@ test('entrada: voos', () => {
   assert.equal(pesquisas[2].ida, '2027-01-05'); // sem ano e já passou: vai para o ano seguinte
 });
 
-test('entrada: hotéis', () => {
-  const { pesquisas, erros } = ler('HOTEL Cairo agora 3 noites\nhotel São Paulo 10/01/2027 12/01/2027 quartos=2\nRio de Janeiro amanha');
+test('entrada: hotéis com data', () => {
+  const { pesquisas, erros } = ler('HOTEL Cairo agora 3 noites\nhotel São Paulo 10/01/2027 12/01/2027 quartos=2\nRio de Janeiro amanha\nCairo agora');
   assert.deepEqual(erros, []);
-  assert.deepEqual(pesquisas[0], { tipo: 'hotel', cidade: 'Cairo', entrada: '2026-12-29', saida: '2027-01-01', noites: 3, adultos: 1, quartos: 1 });
-  assert.equal(pesquisas[1].cidade, 'São Paulo');
-  assert.equal(pesquisas[1].noites, 2);
+  const r = (x) => [x.cidade, x.entrada, x.saida, x.noites, x.flex, x.janelas.length];
+  assert.deepEqual(r(pesquisas[0]), ['Cairo', '2026-12-29', '2027-01-01', 3, false, 1]);
+  assert.deepEqual(r(pesquisas[1]), ['São Paulo', '2027-01-10', '2027-01-12', 2, false, 1]);
   assert.equal(pesquisas[1].quartos, 2);
-  assert.deepEqual([pesquisas[2].cidade, pesquisas[2].entrada, pesquisas[2].saida], ['Rio de Janeiro', '2026-12-30', '2026-12-31']);
+  assert.deepEqual(r(pesquisas[2]), ['Rio de Janeiro', '2026-12-30', '2027-01-01', 2, false, 1]); // sem saída: 2 noites
+  assert.deepEqual(r(pesquisas[3]), ['Cairo', '2026-12-29', '2026-12-31', 2, false, 1]);
+});
+
+test('entrada: datas flexíveis', () => {
+  const { pesquisas, erros } = ler('Nova York\nHOTEL Casablanca flex 3 noites\nParis flex 10/01/2027\nBelo Horizonte 2 dias');
+  assert.deepEqual(erros, []);
+  const [ny, casa, paris, bh] = pesquisas;
+  assert.deepEqual([ny.cidade, ny.flex, ny.noites, ny.janelas.length], ['Nova York', true, 2, 6]);
+  assert.deepEqual(ny.janelas[0], { entrada: '2026-12-30', saida: '2027-01-01' });
+  assert.deepEqual(ny.janelas[5], { entrada: '2027-01-27', saida: '2027-01-29' }); // não passa dos 30 dias
+  assert.ok(new Set(ny.janelas.map((j) => new Date(`${j.entrada}T12:00`).getDay())).size >= 5, 'dias da semana variados');
+  assert.deepEqual([casa.cidade, casa.noites], ['Casablanca', 3]);
+  assert.ok(casa.janelas.every((j) => (Date.parse(j.saida) - Date.parse(j.entrada)) / 864e5 === 3));
+  assert.equal(paris.janelas[0].entrada, '2027-01-10');
+  assert.deepEqual([bh.cidade, bh.flex], ['Belo Horizonte', true]);
+  assert.equal(gerarJanelas('2027-01-01', 2, 99, 30).length, 29); // todas as datas possíveis
+  assert.equal(gerarJanelas('2027-01-01', 2, 1, 30).length, 1);
 });
 
 test('entrada: erros apontam a linha', () => {
@@ -96,7 +113,7 @@ test('linken: escolha de sessões', () => {
   assert.throws(() => nomes(' , '), /nenhuma/);
 });
 
-const cfg = { minEstrelas: 4, minReviews: 300, moeda: 'BRL', bookingUrl: 'https://www.booking.com', bookingVoosUrl: 'https://flights.booking.com', expediaUrl: 'https://www.expedia.com.br' };
+const cfg = { minEstrelas: 4, minReviews: 300, moeda: 'BRL', bookingUrl: 'https://www.booking.com', bookingVoosUrl: 'https://flights.booking.com', expediaUrl: 'https://www.expedia.com.br', hotelsUrl: 'https://www.hoteis.com' };
 
 test('ranking: filtros', () => {
   const h = (x) => motivoDescarte({ nome: 'Hotel X', estrelas: 5, reviews: 900, nota: 8.5, ...x }, cfg);
@@ -111,16 +128,17 @@ test('ranking: filtros', () => {
 
 test('ranking: junta o mesmo hotel e não mistura parecidos', () => {
   const o = (site, nome, valor, nota = 9, reviews = 1000) => ({ site, nome, nota, reviews, estrelas: 5, preco: valor && { moeda: 'BRL', valor } });
-  const r = juntar(
+  const r = juntar([
     [o('Booking', 'Four Seasons Hotel Cairo at Nile Plaza', 3000), o('Booking', 'Hilton Cairo Zamalek', 900), o('Booking', 'Kempinski Nile Hotel', 1500)],
     [o('Expedia', 'Four Seasons Hotel Cairo At Nile Plaza', 2800), o('Expedia', 'Hilton Cairo Heliopolis', 700), o('Expedia', 'Four Seasons Hotel Cairo at The First Residence', 2500)],
-    'Cairo',
-  );
-  assert.equal(r.length, 5);
-  assert.deepEqual(r[0].ofertas.map((x) => x.site), ['Booking', 'Expedia']);
+    [o('Hotels.com', 'Four Seasons Cairo at Nile Plaza', 2700), o('Hotels.com', 'Kempinski Nile Hotel Garden City Cairo', 1400)],
+  ], 'Cairo');
+  assert.equal(r.length, 6);
+  assert.deepEqual(r[0].ofertas.map((x) => x.site), ['Booking', 'Expedia', 'Hotels.com']);
   const fs = analisar(r[0]);
-  assert.equal(fs.maisBarato.site, 'Expedia');
-  assert.equal(fs.reviews, 2000);
+  assert.equal(fs.maisBarato.site, 'Hotels.com');
+  assert.equal(fs.reviews, 3000);
+  assert.deepEqual(r[2].ofertas.map((x) => x.site), ['Booking']); // 'Garden City' não é certeza: fica separado
 });
 
 test('ranking: ordem e pesos', () => {
@@ -155,6 +173,19 @@ test('cartões e URLs dos sites', () => {
   assert.deepEqual([cb.nota, cb.reviews, cb.estrelas, cb.preco.valor, cb.url], [8.6, 3210, 5, 1800, 'https://b/hotel/eg/um.html']);
   const ce = expedia.lerCartao({ titulo: 'Galeria de fotos', titulos: ['Galeria de fotos de Hotel Um', 'Hotel Um'], link: 'https://e/h1.Hotel-Information?a=1', foto: 'f', rotulos: '', ocultos: '9,0 de 10\n5 de 5', texto: 'Hotel Um\n9,0\nMaravilhoso\n1.204 avaliações\nR$ 550\npor noite\nR$ 1.700 total', campos: {} }, 3);
   assert.deepEqual([ce.nome, ce.nota, ce.reviews, ce.preco.valor], ['Hotel Um', 9, 1204, 1700]);
+});
+
+test('hotels.com e preço por janela', () => {
+  const hotels = require('../src/hotels');
+  assert.equal(hotels.buscarVoos, undefined);
+  assert.match(hotels.urlHoteis({ cidade: 'Paris', entrada: '2027-01-10', saida: '2027-01-12', adultos: 1, quartos: 1 }, cfg), /^https:\/\/www\.hoteis\.com\/Hotel-Search\?destination=Paris&startDate=2027-01-10/);
+  const brl = (valor) => ({ moeda: 'BRL', valor });
+  const j = precosPorJanela({ ofertas: [
+    { site: 'Booking', precos: [{ entrada: '2027-01-10', saida: '2027-01-12', preco: brl(900) }, { entrada: '2027-01-05', saida: '2027-01-07', preco: brl(700) }] },
+    { site: 'Expedia', precos: [{ entrada: '2027-01-10', saida: '2027-01-12', preco: brl(850) }] },
+    { site: 'Hotels.com' },
+  ] });
+  assert.deepEqual(j.map((x) => [x.entrada, x.site, x.preco.valor]), [['2027-01-05', 'Booking', 700], ['2027-01-10', 'Expedia', 850]]);
 });
 
 test('voos', () => {

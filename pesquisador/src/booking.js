@@ -31,7 +31,7 @@ async function buscarHoteis(nav, p, cfg) {
   const url = urlHoteis(p, cfg);
   const pagina = await nav.abrir(url);
   try {
-    if (!(await nav.carregarLista(pagina, CARTAO, { botaoMais: /carregar mais|load more|mostrar mais resultados/i }))) {
+    if (!(await nav.carregarLista(pagina, CARTAO, { maximo: p.maximo, botaoMais: /carregar mais|load more|mostrar mais resultados/i }))) {
       throw new Error(`nenhum hotel apareceu na tela (veja ${await nav.guardarTela(pagina, 'booking-hoteis')})`);
     }
     return (await nav.extrair(pagina, CARTAO)).map(lerCartao).filter((h) => h.nome && h.url);
@@ -42,6 +42,7 @@ async function detalhar(nav, h) {
   const pagina = await nav.abrir(h.urlDatas || h.url);
   try {
     const ld = await nav.dadosHotel(pagina);
+    await nav.rolar(pagina, 4);
     const subnotas = {};
     for (const t of await nav.textos(pagina, '[data-testid="review-subscore"]')) {
       const m = t.replace(/\n/g, ' ').match(/^(.+?)\s+(10|\d[.,]\d)\b/);

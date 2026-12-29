@@ -36,12 +36,23 @@ function lerData(palavra, hoje) {
   return res;
 }
 
-function lerLinha(linha, hoje, adultosPadrao) {
-  const extras = { adultos: adultosPadrao, quartos: 1 };
+// Janelas de N noites espalhadas pelo período. Com poucas janelas o passo não é múltiplo de 7,
+// então os dias da semana variam (seg-qua, sáb-seg, qui-sáb...).
+function gerarJanelas(inicio, noites, quantas, dias) {
+  const total = Math.max(1, dias - noites + 1);
+  const n = Math.max(1, Math.min(quantas, total));
+  const passos = n === 1 ? [0] : Array.from({ length: n }, (_, i) => Math.round((i * (total - 1)) / (n - 1)));
+  return [...new Set(passos)].map((d) => ({ entrada: somaDias(inicio, d), saida: somaDias(inicio, d + noites) }));
+}
+
+function lerLinha(linha, hoje, op) {
+  const extras = { adultos: op.adultos, quartos: 1 };
   let noites = 0;
+  let flex = false;
   let texto = linha
     .replace(/\b(adultos|quartos)\s*=\s*(\d+)/gi, (_, k, v) => { extras[k.toLowerCase()] = Number(v); return ' '; })
-    .replace(/\b(\d+)\s*(?:noites?|diarias?|diárias?)(?=\s|$)/gi, (_, n) => { noites = Number(n); return ' '; });
+    .replace(/(^|\s)(\d+)\s*(?:noites?|di[aá]rias?|dias?)(?=\s|$)/gi, (_, e, n) => { noites = Number(n); return ' '; })
+    .replace(/(^|\s)(flex|flex[ií]vel|qualquer data)(?=\s|$)/gi, () => { flex = true; return ' '; });
   if (extras.adultos < 1 || extras.quartos < 1) throw new Error('adultos e quartos precisam ser pelo menos 1');
 
   let tipo = null;
@@ -61,10 +72,10 @@ function lerLinha(linha, hoje, adultosPadrao) {
   if (!tipo) tipo = siglas.length === 2 && siglas.every((p) => /^[a-z]{3}$/i.test(p)) ? 'voo' : 'hotel';
 
   if (datas.length > 2) throw new Error('tem mais de duas datas na linha');
-  if (!datas.length) throw new Error('faltou a data');
-  if (datas[0] < hoje) throw new Error(`a data ${datas[0]} já passou`);
+  if (datas[0] && datas[0] < hoje) throw new Error(`a data ${datas[0]} já passou`);
 
   if (tipo === 'voo') {
+    if (!datas.length) throw new Error('faltou a data');
     if (siglas.length !== 2 || !siglas.every((p) => /^[a-z]{3}$/i.test(p))) {
       throw new Error('voo precisa de duas siglas de aeroporto, por exemplo: CNF GRU 15/02/2027');
     }
@@ -73,20 +84,27 @@ function lerLinha(linha, hoje, adultosPadrao) {
   }
   const cidade = palavras.join(' ');
   if (!cidade) throw new Error('faltou a cidade do hotel');
-  const saida = datas[1] || somaDias(datas[0], noites || 1);
+  noites = noites || op.noites;
+  // Hotel sem data (ou com "flex"): procura a janela mais barata no período.
+  if (flex || !datas.length) {
+    if (datas.length > 1) throw new Error('com "flex" use no máximo uma data (o começo do período)');
+    const janelas = gerarJanelas(datas[0] || somaDias(hoje, 1), noites, op.janelas, op.dias);
+    return { tipo, cidade, flex: true, janelas, entrada: janelas[0].entrada, saida: janelas[janelas.length - 1].saida, noites, ...extras };
+  }
+  const saida = datas[1] || somaDias(datas[0], noites);
   if (saida <= datas[0]) throw new Error('a saída precisa ser depois da entrada');
-  return { tipo, cidade, entrada: datas[0], saida, noites: noitesEntre(datas[0], saida), ...extras };
+  return { tipo, cidade, flex: false, janelas: [{ entrada: datas[0], saida }], entrada: datas[0], saida, noites: noitesEntre(datas[0], saida), ...extras };
 }
 
-function lerEntrada(conteudo, { hoje = iso(new Date()), adultos = 1 } = {}) {
+function lerEntrada(conteudo, { hoje = iso(new Date()), adultos = 1, noites = 2, janelas = 6, dias = 30 } = {}) {
   const pesquisas = [];
   const erros = [];
   conteudo.replace(/^\uFEFF/, '').split(/\r?\n/).forEach((bruta, i) => {
     const linha = bruta.replace(/#.*/, '').trim();
     if (!linha) return;
-    try { pesquisas.push(lerLinha(linha, hoje, adultos)); } catch (e) { erros.push(`Linha ${i + 1} ("${linha}"): ${e.message}`); }
+    try { pesquisas.push(lerLinha(linha, hoje, { adultos, noites, janelas, dias })); } catch (e) { erros.push(`Linha ${i + 1} ("${linha}"): ${e.message}`); }
   });
   return { pesquisas, erros };
 }
 
-module.exports = { lerEntrada, semAcento, noitesEntre };
+module.exports = { lerEntrada, gerarJanelas, semAcento, noitesEntre };

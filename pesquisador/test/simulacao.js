@@ -35,12 +35,18 @@ const ld = (h, nome, nota, n) => `<script type="application/ld+json">${JSON.stri
 function sites(base) {
   return (req, res) => {
     const u = new URL(req.url, base);
+    const hcom = u.pathname.startsWith('/hcom') ? '/hcom' : '';
+    u.pathname = u.pathname.slice(hcom.length);
+    // Preço muda conforme a data de entrada (e o Hotels.com é um pouco mais barato).
+    const dataIn = u.searchParams.get('checkin') || u.searchParams.get('startDate') || '';
+    const fator = (1 + (Number(dataIn.slice(-2)) % 5) / 10) * (hcom ? 0.95 : 1);
+    const rs = (t) => `R$ ${Math.round(Number(t.replace(/\D/g, '')) * fator).toLocaleString('pt-BR')}`;
     const ok = (corpo, tipo = 'text/html; charset=utf-8') => { res.writeHead(200, { 'content-type': tipo }); res.end(corpo); };
     const h = HOTEIS.find((x) => u.pathname.includes(`/${x.id}.`));
     if (/\.png$/.test(u.pathname)) return ok(png(...[[20, 80, 110], [200, 150, 60], [60, 130, 90]][u.pathname.length % 3]), 'image/png');
     if (u.pathname.startsWith('/searchresults')) {
       assert.equal(u.searchParams.get('nflt'), 'ht_id=204;class=4;class=5');
-      return ok(html(HOTEIS.filter((x) => x.b).map((x) => `<div data-testid="property-card"><a data-testid="title-link" href="/hotel/eg/${x.id}.html?checkin=1"><img src="${base}/images/hotel/${x.id}.png"><div data-testid="title">${x.b}</div></a><div aria-label="${x.est} de 5"></div><span data-testid="address">Zamalek, Cairo</span><span data-testid="distance">a 2 km do centro</span><div data-testid="review-score"><div>Com nota ${x.bn}</div><div>${x.bn}</div><div>Fabuloso</div><div>${x.br} avaliações</div></div><span data-testid="price-and-discounted-price">${x.bp}</span><div data-testid="taxes-and-charges">+ R$ 100 de impostos e taxas</div></div>`).join('')));
+      return ok(html(HOTEIS.filter((x) => x.b).map((x) => `<div data-testid="property-card"><a data-testid="title-link" href="/hotel/eg/${x.id}.html?checkin=1"><img src="${base}/images/hotel/${x.id}.png"><div data-testid="title">${x.b}</div></a><div aria-label="${x.est} de 5"></div><span data-testid="address">Zamalek, Cairo</span><span data-testid="distance">a 2 km do centro</span><div data-testid="review-score"><div>Com nota ${x.bn}</div><div>${x.bn}</div><div>Fabuloso</div><div>${x.br} avaliações</div></div><span data-testid="price-and-discounted-price">${rs(x.bp)}</span><div data-testid="taxes-and-charges">+ R$ 100 de impostos e taxas</div></div>`).join('')));
     }
     if (u.pathname.startsWith('/hotel/eg/')) {
       return ok(html(`${ld(h, h.b, h.bn, h.br)}<h2>${h.b}</h2><img src="${base}/images/hotel/${h.id}-1.png"><img src="${base}/images/hotel/${h.id}-22.png">
@@ -52,7 +58,7 @@ function sites(base) {
     }
     if (u.pathname === '/Hotel-Search') {
       assert.deepEqual(u.searchParams.getAll('star'), ['40', '50']);
-      return ok(html(HOTEIS.filter((x) => x.e).map((x) => `<div data-stid="lodging-card-responsive"><h3>Galeria de fotos de ${x.e}</h3><img src="${base}/lodging/${x.id}.png"><a href="/${x.id}.Hotel-Information?chkin=1"></a><h3>${x.e}</h3><span class="is-visually-hidden">${x.en} de 10</span><div>${x.en}</div><div>Muito bom</div><div>${x.er} avaliações</div><div>R$ 500 por noite</div><div>${x.et} total</div></div>`).join('')));
+      return ok(html(HOTEIS.filter((x) => x.e).map((x) => `<div data-stid="lodging-card-responsive"><h3>Galeria de fotos de ${x.e}</h3><img src="${base}/lodging/${x.id}.png"><a href="${hcom}/${x.id}.Hotel-Information?chkin=1"></a><h3>${x.e}</h3><span class="is-visually-hidden">${x.en} de 10</span><div>${x.en}</div><div>Muito bom</div><div>${x.er} avaliações</div><div>R$ 500 por noite</div><div>${rs(x.et)} total</div></div>`).join('')));
     }
     if (u.pathname.endsWith('.Hotel-Information')) {
       return ok(html(`${ld(h, h.e, h.en, h.er)}<h1>${h.e}</h1><img src="${base}/lodging/${h.id}-9.png"><div data-stid="content-hotel-address">Avenida ${h.id}, 55, Cairo</div>
@@ -101,10 +107,10 @@ function linkenFalso() {
   const base = `http://127.0.0.1:${web.address().port}`;
   const txt = path.join(pasta, 'viagens.txt');
   const d = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString('pt-BR');
-  fs.writeFileSync(txt, `# ensaio\nCNF GRU ${d(10)}\nHOTEL Cairo agora 3 noites\n`);
+  fs.writeFileSync(txt, `# ensaio\nCNF GRU ${d(10)}\nCairo agora 3 noites\nParis\n`);
   const filho = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'index.js'), txt], {
     stdio: 'inherit',
-    env: { ...process.env, LS_API_URL: `http://127.0.0.1:${ls.servidor.address().port}`, LS_SESSION: process.env.LS_SESSION ?? 'todas', BOOKING_URL: base, BOOKING_VOOS_URL: base, EXPEDIA_URL: base, PASTA_SAIDA: pasta, PAUSA_MS: '40', ESPERA_MS: '3000', MIN_ESTRELAS: '4', MIN_REVIEWS: '300', MAX_HOTEIS: '6', ADULTOS: '1', MOEDA: 'BRL', PDF_NAVEGADOR: CHROME || '' },
+    env: { ...process.env, LS_API_URL: `http://127.0.0.1:${ls.servidor.address().port}`, LS_SESSION: process.env.LS_SESSION ?? 'todas', BOOKING_URL: base, BOOKING_VOOS_URL: base, EXPEDIA_URL: base, HOTELS_URL: `${base}/hcom`, NOITES: '2', JANELAS: '6', DIAS: '30', PASTA_SAIDA: pasta, PAUSA_MS: '40', ESPERA_MS: '3000', MIN_ESTRELAS: '4', MIN_REVIEWS: '300', MAX_HOTEIS: '6', ADULTOS: '1', MOEDA: 'BRL', PDF_NAVEGADOR: CHROME || '' },
   });
   const codigo = await new Promise((r) => filho.on('exit', r));
   ls.servidor.close(); web.close();
@@ -118,8 +124,9 @@ function linkenFalso() {
   assert.deepEqual(ls.log.filter((l) => l.includes('stop')).sort(), ['POST /sessions/stop u1', 'POST /sessions/stop u2']);
   assert.ok(ls.sessoes.slice(0, 2).every((s) => s.status === 'stopped'), 'sessão ficou aberta');
   for (const fora of ['Apartments', 'Brand New Tower', 'Budget Inn']) assert.ok(!rel.includes(fora), `${fora} devia ter sido filtrado`);
-  for (const dentro of ['Grand Nile Palace Hotel', 'Pyramids Royal House', 'Citadel Gardens Hotel', 'Rua nilo, 100', 'data:image/png;base64', 'Melhor escolha: Citadel Gardens Hotel', 'LATAM']) assert.ok(rel.includes(dentro), `faltou "${dentro}" no relatório`);
-  assert.match(rel, /Expedia sai R\$\s250 mais barato que Booking/);
+  for (const dentro of ['Grand Nile Palace Hotel', 'Pyramids Royal House', 'Citadel Gardens Hotel', 'Rua nilo, 100', 'data:image/png;base64', 'Hotéis em Paris', 'Testei 6 períodos', 'Preço por data', 'Hotels.com', 'Resumo: o que eu escolheria', 'LATAM']) assert.ok(rel.includes(dentro), `faltou "${dentro}" no relatório`);
+  assert.match(rel, /Em Cairo eu ficaria no /);
+  assert.match(rel, /O melhor preço é R\$\s[\d.]+ no Hotels\.com, de /);
   assert.ok(!/debug/.test(arqs.join()), 'gerou tela de erro');
   console.log(`\nEnsaio OK. Relatório em ${path.join(pasta, pdf)}`);
 })().catch((e) => { console.error(`\nEnsaio FALHOU: ${e.message}`); process.exit(1); });

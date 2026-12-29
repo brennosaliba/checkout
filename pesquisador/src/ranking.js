@@ -20,23 +20,26 @@ function semelhanca(a, b, cidade) {
   return comum / (x.size + y.size - comum || 1);
 }
 
-// Junta o mesmo hotel dos dois sites. Na dúvida deixa separado, para não comparar preço de hotéis diferentes.
-function juntar(booking, expedia, cidade) {
-  const pares = [];
-  booking.forEach((b, i) => expedia.forEach((e, j) => {
-    const s = semelhanca(b.nome, e.nome, cidade);
-    if (s >= 0.75) pares.push([s, i, j]);
-  }));
-  pares.sort((a, b) => b[0] - a[0]);
-  const [ub, ue, res] = [new Set(), new Set(), []];
-  for (const [, i, j] of pares) {
-    if (ub.has(i) || ue.has(j)) continue;
-    ub.add(i); ue.add(j);
-    res.push({ nome: booking[i].nome, ofertas: [booking[i], expedia[j]] });
+// Junta o mesmo hotel entre os sites (uma lista por site). Na dúvida deixa separado,
+// para não comparar preço de hotéis diferentes.
+function juntar(listas, cidade) {
+  const grupos = [];
+  for (const lista of listas) {
+    const pares = [];
+    grupos.forEach((g, i) => lista.forEach((o, j) => {
+      const s = Math.max(...g.ofertas.map((x) => semelhanca(x.nome, o.nome, cidade)));
+      if (s >= 0.75) pares.push([s, i, j]);
+    }));
+    pares.sort((a, b) => b[0] - a[0]);
+    const [ug, uo] = [new Set(), new Set()];
+    for (const [, i, j] of pares) {
+      if (ug.has(i) || uo.has(j)) continue;
+      ug.add(i); uo.add(j);
+      grupos[i].ofertas.push(lista[j]);
+    }
+    lista.forEach((o, j) => uo.has(j) || grupos.push({ nome: o.nome, ofertas: [o] }));
   }
-  booking.forEach((b, i) => ub.has(i) || res.push({ nome: b.nome, ofertas: [b] }));
-  expedia.forEach((e, j) => ue.has(j) || res.push({ nome: e.nome, ofertas: [e] }));
-  return res;
+  return grupos;
 }
 
 const SUB_LOCAL = /localiza|location/i;
@@ -72,7 +75,8 @@ function analisar(hotel) {
   return hotel;
 }
 
-// Nota final: avaliação 50%, café 20%, localização 20%, preço 10%. O que faltar sai da conta.
+// Nota final: avaliação 40%, preço 30%, café 15%, localização 15%.
+// Sem dado de café ou localização vale a nota geral do hotel, para que a falta de dado não vire vantagem.
 function classificar(hoteis) {
   const moedas = hoteis.filter((h) => h.maisBarato).map((h) => h.maisBarato.preco.moeda);
   const comparavel = new Set(moedas).size === 1;
@@ -80,9 +84,22 @@ function classificar(hoteis) {
   const [min, max] = [Math.min(...vs), Math.max(...vs)];
   for (const h of hoteis) {
     const preco = comparavel && h.maisBarato ? (max > min ? 10 - (5 * (h.maisBarato.preco.valor - min)) / (max - min) : 10) : null;
-    const partes = [[h.notaAjustada, 0.5], [h.cafe.nota, 0.2], [h.local.nota, 0.2], [preco, 0.1]].filter(([v]) => v != null);
+    const partes = [[h.notaAjustada, 0.4], [preco, 0.3], [h.cafe.nota ?? h.notaAjustada, 0.15], [h.local.nota ?? h.notaAjustada, 0.15]].filter(([v]) => v != null);
     h.pontos = partes.reduce((s, [v, p]) => s + v * p, 0) / partes.reduce((s, [, p]) => s + p, 0);
   }
   return hoteis.sort((a, b) => b.pontos - a.pontos);
 }
-module.exports = { motivoDescarte, juntar, analisar, classificar, semelhanca };
+
+// Para cada janela de datas, o menor preço do hotel entre os sites.
+function precosPorJanela(hotel) {
+  const mapa = new Map();
+  for (const o of hotel.ofertas) {
+    for (const j of o.precos || []) {
+      const atual = mapa.get(j.entrada);
+      if (atual && atual.preco.moeda !== j.preco.moeda) continue;
+      if (!atual || j.preco.valor < atual.preco.valor) mapa.set(j.entrada, { ...j, site: o.site });
+    }
+  }
+  return [...mapa.values()].sort((a, b) => a.entrada.localeCompare(b.entrada));
+}
+module.exports = { motivoDescarte, juntar, analisar, classificar, precosPorJanela, semelhanca };

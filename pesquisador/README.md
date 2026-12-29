@@ -1,9 +1,10 @@
 # Pesquisador de viagem (Linken Sphere)
 
-Lê um `viagens.txt` com voos e hotéis, pesquisa no **Booking** e na **Expedia**
-usando sessões do Linken Sphere e gera um **relatório em PDF** com os melhores
-hotéis: fotos, endereço, nota e quantidade de reviews em cada site, o que os
-hóspedes falam do café da manhã e da localização, e em qual site sai mais barato.
+Lê um `viagens.txt` com cidades e voos, pesquisa no **Booking**, na **Expedia**
+e no **Hotels.com** usando sessões do Linken Sphere e gera um **relatório em
+PDF** dizendo qual hotel vale mais a pena em cada cidade: fotos, endereço, nota
+e reviews em cada site, o que os hóspedes falam do café da manhã e da
+localização, o melhor preço e em qual site e data ele aparece.
 
 Filtros dos hotéis:
 
@@ -29,15 +30,20 @@ Confira no `.env` se `LS_API_URL` está com a mesma porta do Linken Sphere.
 Uma pesquisa por linha:
 
 ```
+Nova York
+Paris 3 noites
+Cairo agora
+Lisboa 10/03/2027 14/03/2027 quartos=2
 CNF GRU 15/02/2027
-CNF GRU 15/02/2027 20/02/2027 adultos=2
-HOTEL Cairo agora 3 noites
-HOTEL Lisboa 10/03/2027 14/03/2027 quartos=2
 ```
 
-- Voo: origem, destino, ida e, se quiser, volta.
-- Hotel: cidade, entrada e saída (ou `3 noites`; sem nada, 1 noite).
-- Datas: `15/02/2027`, `15/02`, `hoje`, `agora`, `amanha`.
+- **Cidade sem data** = data flexível. O script testa 6 períodos de 2 noites
+  espalhados pelos próximos 30 dias (caindo em dias da semana diferentes) e
+  fica com o mais barato de cada hotel. O relatório mostra o preço em cada
+  período. `JANELAS`, `NOITES` e `DIAS` no `.env` mudam isso; `JANELAS=29`
+  testa todas as datas, mas demora bem mais.
+- **Cidade com data** = só aquela data (`agora`, `hoje`, `amanha`, `15/02`).
+- **Voo**: origem, destino, ida e, se quiser, volta. Só Booking e Expedia.
 
 ## Rodando
 
@@ -67,16 +73,23 @@ O PDF sai em `relatorios/`, junto com uma cópia em HTML.
 
 ## Bom saber
 
+- A navegação é em ritmo de gente: rola a página aos poucos e faz pausas
+  variadas entre uma página e outra. Seis cidades flexíveis dão umas 100
+  buscas, então vale usar várias sessões.
 - Se um site pedir verificação (captcha), o script avisa em qual sessão e
   espera você resolver na janela. Ele não tenta burlar.
 - Os sites mudam o layout de vez em quando. Se uma busca não trouxer nada, o
   relatório avisa e a tela que apareceu fica salva em `relatorios/debug/`.
-  Os seletores ficam em `src/booking.js` e `src/expedia.js`.
-- Um hotel só é tratado como o mesmo nos dois sites quando o nome bate bem.
+  Os seletores ficam em `src/booking.js` e `src/expedia.js` (este serve
+  também para o Hotels.com, que usa a mesma plataforma).
+- Um hotel só é tratado como o mesmo entre os sites quando o nome bate bem.
   Na dúvida ele aparece separado, para não comparar preço de hotéis diferentes.
 - A nota do café vem dos comentários que o script conseguiu ler (algumas
   dezenas por hotel), então vale como indicação, não como estatística.
-- Preço: Booking com impostos somados; Expedia pelo "total" da lista. Confira o
+- Preço: Booking com impostos somados; Expedia e Hotels.com pelo "total" da
+  lista. Para comparar, os três precisam estar na mesma moeda: por isso o
+  padrão são os sites brasileiros (`EXPEDIA_URL` e `HOTELS_URL` no `.env`).
+  Confira o
   valor final antes de reservar.
 - O PDF é gerado pelo Edge ou Chrome instalado no computador.
 - Ajustes (estrelas, mínimo de reviews, quantos hotéis, moeda) ficam no `.env`.
