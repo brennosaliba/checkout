@@ -14,10 +14,28 @@ const ler = (s) => lerEntrada(s, { hoje: '2026-12-29', adultos: 1 });
 test('entrada: voos', () => {
   const { pesquisas, erros } = ler('# comentario\nCNF GRU 15/02/2027\nvoo cnf gru 15/02/2027 20/02/2027 adultos=2\nGIG LIS 05/01');
   assert.deepEqual(erros, []);
-  assert.deepEqual(pesquisas[0], { tipo: 'voo', origem: 'CNF', destino: 'GRU', ida: '2027-02-15', volta: null, adultos: 1 });
-  assert.equal(pesquisas[1].volta, '2027-02-20');
-  assert.equal(pesquisas[1].adultos, 2);
+  const v = (x) => [x.tipo, x.origem, x.destino, x.ida, x.volta, x.adultos, x.flex];
+  assert.deepEqual(v(pesquisas[0]), ['voo', 'CNF', 'GRU', '2027-02-15', null, 1, false]);
+  assert.deepEqual(v(pesquisas[1]), ['voo', 'CNF', 'GRU', '2027-02-15', '2027-02-20', 2, false]);
   assert.equal(pesquisas[2].ida, '2027-01-05'); // sem ano e já passou: vai para o ano seguinte
+});
+
+test('entrada: voo em qualquer data do mês, com nome de cidade', () => {
+  const { pesquisas, erros } = ler('cnf gru qualquer data janeiro 2027\nGru mia qualquer data jan 2027\nLondon Madrid qualquer data feb 2027\nLondon gru quaqleur data marco 2027\nNova York Paris dez\nRio de Janeiro São Paulo fev');
+  assert.deepEqual(erros, []);
+  const v = (x) => [x.tipo, x.origem, x.destino, x.flex, x.mes, x.inicio, x.fim, x.sky.join('-')];
+  assert.deepEqual(v(pesquisas[0]), ['voo', 'CNF', 'GRU', true, '2027-01', '2027-01-01', '2027-01-31', 'cnf-gru']);
+  assert.deepEqual(v(pesquisas[1]), ['voo', 'GRU', 'MIA', true, '2027-01', '2027-01-01', '2027-01-31', 'gru-mia']);
+  assert.deepEqual(v(pesquisas[2]), ['voo', 'LON', 'MAD', true, '2027-02', '2027-02-01', '2027-02-28', 'lond-mad']);
+  assert.deepEqual([pesquisas[2].origemCidade, pesquisas[2].destinoCidade], [true, false]);
+  assert.deepEqual(v(pesquisas[3]), ['voo', 'LON', 'GRU', true, '2027-03', '2027-03-01', '2027-03-31', 'lond-gru']);
+  assert.deepEqual(v(pesquisas[4]), ['voo', 'NYC', 'PAR', true, '2026-12', '2026-12-30', '2026-12-31', 'nyca-pari']); // mês atual: só o que falta
+  assert.deepEqual(v(pesquisas[5]).slice(0, 5), ['voo', 'RIO', 'SAO', true, '2027-02']);
+  const r = ler('Paris fev 2027\nRio de Janeiro amanha\nCNF GRU nov 2026\nvoo CNF Xyzabc jan');
+  assert.deepEqual([r.pesquisas[0].tipo, r.pesquisas[0].cidade, r.pesquisas[0].janelas[0].entrada, r.pesquisas[0].janelas.at(-1).saida], ['hotel', 'Paris', '2027-02-01', '2027-03-01']);
+  assert.deepEqual([r.pesquisas[1].cidade, r.pesquisas[1].flex], ['Rio de Janeiro', false]);
+  assert.match(r.erros[0], /novembro de 2026 já passou/);
+  assert.match(r.erros[1], /origem e destino/);
 });
 
 test('entrada: hotéis com data', () => {
@@ -227,6 +245,18 @@ test('agoda e priceline: cartão lido pelo texto', () => {
   const { sitesAtivos } = require('../src/sites');
   assert.deepEqual(sitesAtivos({ sites: ['agoda', 'booking'] }).map((x) => x.nome), ['Agoda', 'Booking']);
   assert.throws(() => sitesAtivos({ sites: ['trivago'] }), /não conheço/);
+});
+
+test('skyscanner: endereços e calendário', () => {
+  const sky = require('../src/skyscanner');
+  const c = { ...cfg, skyscannerUrl: 'https://www.skyscanner.com.br' };
+  const p = { sky: ['lond', 'mad'], adultos: 1, ida: '2027-02-09', volta: null };
+  assert.match(sky.urlMes(p, c, '2027-02'), /\/transport\/flights\/lond\/mad\/\?.*rtn=0.*oym=2702&selectedoday=01/);
+  assert.match(sky.urlVoos(p, c), /\/transport\/flights\/lond\/mad\/270209\/\?adultsv2=1/);
+  assert.deepEqual(sky.lerDia({ texto: '9\nR$ 412', rotulo: '' }, '2027-02'), { data: '2027-02-09', preco: { moeda: 'BRL', valor: 412 } });
+  assert.deepEqual(sky.lerDia({ texto: '15', rotulo: 'segunda-feira, 15 de fevereiro de 2027. R$ 1.380' }, '2027-02').preco.valor, 1380);
+  assert.equal(sky.lerDia({ texto: '15', rotulo: '' }, '2027-02'), null);
+  assert.match(booking.urlVoos({ origem: 'LON', destino: 'MAD', origemCidade: true, ida: '2027-02-09', adultos: 1 }, cfg), /\/flights\/LON\.CITY-MAD\.AIRPORT\//);
 });
 
 test('voos', () => {

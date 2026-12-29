@@ -1,4 +1,5 @@
 // Lê o txt de pesquisas.
+const { lerLugares } = require('./lugares');
 const semAcento = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -45,6 +46,21 @@ function gerarJanelas(inicio, noites, quantas, dias) {
   return [...new Set(passos)].map((d) => ({ entrada: somaDias(inicio, d), saida: somaDias(inicio, d + noites) }));
 }
 
+const MESES = ['jan|janeiro|january', 'fev|fevereiro|feb|february', 'mar|marco|march', 'abr|abril|apr|april', 'mai|maio|may', 'jun|junho|june', 'jul|julho|july',
+  'ago|agosto|aug|august', 'set|setembro|sep|sept|september', 'out|outubro|oct|october', 'nov|novembro|november', 'dez|dezembro|dec|december'].map((m) => m.split('|'));
+const numeroMes = (palavra) => MESES.findIndex((m) => m.includes(semAcento(palavra.toLowerCase()))) + 1;
+
+// "janeiro 2027" vira o período que ainda falta daquele mês.
+function periodoDoMes(mes, ano, hoje) {
+  const [anoHoje, mesHoje] = hoje.split('-').map(Number);
+  if (!ano) ano = mes >= mesHoje ? anoHoje : anoHoje + 1;
+  const fim = iso(new Date(ano, mes, 0));
+  if (fim < hoje) throw new Error(`${MESES[mes - 1][1]} de ${ano} já passou`);
+  const primeiro = iso(new Date(ano, mes - 1, 1));
+  const inicio = primeiro > hoje ? primeiro : somaDias(hoje, 1) <= fim ? somaDias(hoje, 1) : hoje;
+  return { mes: `${ano}-${String(mes).padStart(2, '0')}`, inicio, fim };
+}
+
 function lerLinha(linha, hoje, op) {
   const extras = { adultos: op.adultos, quartos: 1 };
   let noites = 0;
@@ -52,7 +68,8 @@ function lerLinha(linha, hoje, op) {
   let texto = linha
     .replace(/\b(adultos|quartos|estrelas)\s*=\s*(\d+)/gi, (_, k, v) => { extras[k.toLowerCase()] = Number(v); return ' '; })
     .replace(/(^|\s)(\d+)\s*(?:noites?|di[aá]rias?|dias?)(?=\s|$)/gi, (_, e, n) => { noites = Number(n); return ' '; })
-    .replace(/(^|\s)(flex|flex[ií]vel|qualquer data)(?=\s|$)/gi, () => { flex = true; return ' '; });
+    // "qualquer data", com folga para erro de digitação
+    .replace(/(^|\s)(flex|flex[ií]vel|qua\w{3,7}\s+datas?)(?=\s|$)/gi, () => { flex = true; return ' '; });
   if (extras.adultos < 1 || extras.quartos < 1) throw new Error('adultos e quartos precisam ser pelo menos 1');
   if (extras.estrelas != null && (extras.estrelas < 1 || extras.estrelas > 5)) throw new Error('estrelas vai de 1 a 5');
 
@@ -64,32 +81,49 @@ function lerLinha(linha, hoje, op) {
 
   const datas = [];
   const palavras = [];
-  for (const p of texto.split(/[\s,;]+/).filter(Boolean)) {
+  let mes = 0;
+  let ano = 0;
+  const tokens = texto.split(/[\s,;]+/).filter(Boolean);
+  tokens.forEach((p, i) => {
     const d = lerData(p, hoje);
-    if (d) datas.push(d); else palavras.push(p);
-  }
-  // Duas siglas de 3 letras ou "voo" na frente: é voo.
-  const siglas = palavras.filter((p) => !/^(-|>|->|x|para|pra|a|e)$/i.test(p));
-  if (!tipo) tipo = siglas.length === 2 && siglas.every((p) => /^[a-z]{3}$/i.test(p)) ? 'voo' : 'hotel';
+    if (d) datas.push(d);
+    // Mês só vale depois do primeiro nome e fora de nome de cidade ("Rio de Janeiro").
+    else if (!mes && i > 0 && numeroMes(p) && lerLugares(tokens.slice(Math.max(0, i - 2), i + 1))?.length !== 1) mes = numeroMes(p);
+    else if (mes && !ano && /^(de|20\d\d)$/i.test(p)) { if (/\d/.test(p)) ano = Number(p); }
+    else palavras.push(p);
+  });
+  const nomes = palavras.filter((p) => !/^(-|>|->|x|para|pra|a|e|em)$/i.test(p));
+  const lugares = lerLugares(nomes);
+  // Dois lugares conhecidos (sigla ou cidade) ou "voo" na frente: é voo.
+  if (!tipo) tipo = lugares?.length === 2 ? 'voo' : 'hotel';
 
   if (datas.length > 2) throw new Error('tem mais de duas datas na linha');
   if (datas[0] && datas[0] < hoje) throw new Error(`a data ${datas[0]} já passou`);
+  if (mes && datas.length) throw new Error('use o mês ou a data, não os dois');
+  const periodo = mes ? periodoDoMes(mes, ano, hoje) : null;
 
   if (tipo === 'voo') {
-    if (!datas.length) throw new Error('faltou a data');
-    if (siglas.length !== 2 || !siglas.every((p) => /^[a-z]{3}$/i.test(p))) {
-      throw new Error('voo precisa de duas siglas de aeroporto, por exemplo: CNF GRU 15/02/2027');
+    if (lugares?.length !== 2) throw new Error('voo precisa de origem e destino (sigla do aeroporto ou cidade conhecida), por exemplo: CNF GRU 15/02/2027');
+    const [o, d] = lugares;
+    const base = { tipo, origem: o.codigo, destino: d.codigo, origemCidade: o.cidade, destinoCidade: d.cidade, sky: [o.sky, d.sky], adultos: extras.adultos };
+    // Voo com mês (ou "flex" sem data): procura o dia mais barato do período, só ida.
+    if (periodo || (flex && !datas.length)) {
+      const per = periodo || { mes: null, inicio: somaDias(hoje, 1), fim: somaDias(hoje, op.dias) };
+      return { ...base, flex: true, ...per, ida: per.inicio, volta: null };
     }
+    if (!datas.length) throw new Error('faltou a data (ou o mês, para qualquer data)');
     if (datas[1] && datas[1] < datas[0]) throw new Error('a volta está antes da ida');
-    return { tipo, origem: siglas[0].toUpperCase(), destino: siglas[1].toUpperCase(), ida: datas[0], volta: datas[1] || null, adultos: extras.adultos };
+    return { ...base, flex: false, ida: datas[0], volta: datas[1] || null };
   }
   const cidade = palavras.join(' ');
   if (!cidade) throw new Error('faltou a cidade do hotel');
   noites = noites || op.noites;
-  // Hotel sem data (ou com "flex"): procura a janela mais barata no período.
-  if (flex || !datas.length) {
+  // Hotel sem data (ou com "flex" ou mês): procura a janela mais barata no período.
+  if (flex || periodo || !datas.length) {
     if (datas.length > 1) throw new Error('com "flex" use no máximo uma data (o começo do período)');
-    const janelas = gerarJanelas(datas[0] || somaDias(hoje, 1), noites, op.janelas, op.dias);
+    const inicio = periodo?.inicio || datas[0] || somaDias(hoje, 1);
+    const dias = periodo ? noitesEntre(inicio, periodo.fim) + 1 : op.dias;
+    const janelas = gerarJanelas(inicio, noites, op.janelas, Math.max(dias, noites));
     return { tipo, cidade, flex: true, janelas, entrada: janelas[0].entrada, saida: janelas[janelas.length - 1].saida, noites, ...extras };
   }
   const saida = datas[1] || somaDias(datas[0], noites);
@@ -108,4 +142,4 @@ function lerEntrada(conteudo, { hoje = iso(new Date()), adultos = 1, noites = 2,
   return { pesquisas, erros };
 }
 
-module.exports = { lerEntrada, gerarJanelas, semAcento, noitesEntre };
+module.exports = { lerEntrada, gerarJanelas, semAcento, noitesEntre, somaDias };

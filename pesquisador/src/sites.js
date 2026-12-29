@@ -6,6 +6,7 @@ const TODOS = {
   hotels: require('./hotels'),
   agoda: require('./agoda'),
   priceline: require('./priceline'),
+  skyscanner: require('./skyscanner'),
 };
 // Sites ligados no .env (SITES=booking,expedia,...), na ordem em que foram escritos.
 function sitesAtivos(cfg) {

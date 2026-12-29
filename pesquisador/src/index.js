@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright-core');
 const cfg = require('./config');
-const { lerEntrada } = require('./entrada');
+const { lerEntrada, noitesEntre, somaDias } = require('./entrada');
 const { Linken } = require('./linken');
 const { Navegador } = require('./navegador');
 const { Fila } = require('./fila');
@@ -11,23 +11,51 @@ const { melhoresVoos } = require('./voos');
 const { montarHtml, gerarPdf } = require('./relatorio');
 const { sitesAtivos } = require('./sites');
 const cotacoes = require('./cotacoes');
-const SITES = sitesAtivos(cfg);
+const TODOS = sitesAtivos(cfg);
+const SITES = TODOS.filter((s) => s.buscarHoteis);
+const SITES_VOO = TODOS.filter((s) => s.buscarVoos);
 // Preenchido no começo: quanto vale cada moeda na moeda do relatório.
 const cambio = { taxas: {}, usadas: new Set() };
 const emReais = (preco) => cotacoes.converter(preco, cfg, cambio.taxas, cambio.usadas);
 
+async function voosDoDia(fila, p, tag, avisos) {
+  const porSite = await Promise.all(SITES_VOO.map((s) => fila.usar(async (nav) => {
+    try {
+      const r = await s.buscarVoos(nav, p, cfg);
+      console.log(`${tag} ${s.nome} ${p.ida}: ${r.length} voos`);
+      if (!r.length) avisos.push(`${s.nome}, ${p.ida}: os voos apareceram, mas não consegui ler preço e horário.`);
+      return melhoresVoos(r.map((v) => ({ ...v, data: p.ida, preco: emReais(v.preco) })), 5);
+    } catch (e) { console.log(`${tag} ${s.nome} ${p.ida}: falhou, ${e.message}`); avisos.push(`${s.nome}, ${p.ida}: ${e.message}`); return []; }
+  })));
+  return porSite.flat();
+}
+
 async function pesquisarVoo(fila, p) {
   const tag = `[voo ${p.origem}-${p.destino}]`;
   const avisos = [];
-  const porSite = await Promise.all(SITES.filter((s) => s.buscarVoos).map((s) => fila.usar(async (nav) => {
-    try {
-      const r = await s.buscarVoos(nav, p, cfg);
-      console.log(`${tag} ${s.nome}: ${r.length} voos`);
-      if (!r.length) avisos.push(`${s.nome}: os voos apareceram, mas não consegui ler preço e horário.`);
-      return melhoresVoos(r.map((v) => ({ ...v, preco: emReais(v.preco) })));
-    } catch (e) { console.log(`${tag} ${s.nome}: falhou, ${e.message}`); avisos.push(`${s.nome}: ${e.message}`); return []; }
-  })));
-  return { ...p, voos: porSite.flat().sort((a, b) => a.preco.valor - b.preco.valor), avisos };
+  let calendario = [];
+  let datas = [p.ida];
+  if (p.flex) {
+    // Qualquer data: o calendário do Skyscanner diz os dias mais baratos; neles comparo os sites.
+    const sky = SITES_VOO.find((s) => s.calendario);
+    if (sky) {
+      try {
+        calendario = (await fila.usar((nav) => sky.calendario(nav, p, cfg))).map((d) => ({ ...d, preco: emReais(d.preco) }));
+        console.log(`${tag} calendário do Skyscanner: ${calendario.length} dias com preço`);
+      } catch (e) { console.log(`${tag} calendário: falhou, ${e.message}`); avisos.push(`Calendário do Skyscanner: ${e.message}`); }
+    }
+    if (calendario.length) {
+      datas = [...calendario].sort((a, b) => a.preco.valor - b.preco.valor).slice(0, cfg.diasVoo).map((d) => d.data);
+    } else {
+      // Sem calendário: datas espalhadas pelo período.
+      const total = noitesEntre(p.inicio, p.fim);
+      const n = Math.min(4, total + 1);
+      datas = [...new Set(Array.from({ length: n }, (_, i) => somaDias(p.inicio, n === 1 ? 0 : Math.round((i * total) / (n - 1)))))];
+      avisos.push(`Sem o calendário, pesquisei só ${datas.length} datas espalhadas pelo período. Pode haver dia mais barato.`);
+    }
+  }
+  const voos = (await Promise.all(datas.map((ida) => voosDoDia(fila, { ...p, ida }, tag, avisos)))).flat();
+  return { ...p, calendario, datas, voos: voos.sort((a, b) => a.preco.valor - b.preco.valor), avisos };
 }
 
 // Fica com a data mais barata de cada hotel entre as janelas pesquisadas.
@@ -139,7 +167,7 @@ async function main() {
       } catch (e) { console.log(`Sessão "${s.name}" ficou de fora: ${e.message}`); }
     }
     if (!navs.length) throw new Error('Nenhuma sessão abriu.');
-    const buscas = pesquisas.reduce((t, p) => t + (p.tipo === 'voo' ? SITES.filter((x) => x.buscarVoos).length : p.janelas.length * SITES.length), 0);
+    const buscas = pesquisas.reduce((t, p) => t + (p.tipo === 'voo' ? SITES_VOO.length * (p.flex ? cfg.diasVoo : 1) + (p.flex ? 1 : 0) : p.janelas.length * SITES.length), 0);
     console.log(`${pesquisas.length} pesquisa(s), cerca de ${buscas} buscas mais as páginas dos hotéis finalistas, em ${navs.length} sessão(ões)\n`);
     const fila = new Fila(navs);
     resultados = await Promise.all(pesquisas.map((p) => (p.tipo === 'voo' ? pesquisarVoo : pesquisarHotel)(fila, p)));

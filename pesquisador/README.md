@@ -1,7 +1,8 @@
 # Pesquisador de viagem (Linken Sphere)
 
 Lê um `viagens.txt` com cidades e voos, pesquisa em **Booking**, **Expedia**
-(.com.br e .com), **Hotels.com**, **Agoda** e **Priceline** usando sessões do
+(.com.br e .com), **Hotels.com**, **Agoda**, **Priceline** e, para voos,
+**Skyscanner**, usando sessões do
 Linken Sphere e gera um **relatório em PDF** dizendo qual hotel vale mais a
 pena em cada cidade: fotos, endereço, nota e reviews em cada site, o que os
 hóspedes falam do café da manhã e da localização, o melhor preço e em qual
@@ -36,6 +37,7 @@ Paris 3 noites
 Cairo agora
 Lisboa 10/03/2027 14/03/2027 quartos=2
 CNF GRU 15/02/2027
+London Madrid qualquer data fevereiro 2027
 ```
 
 - **Cidade sem data** = data flexível. O script testa 6 períodos de 2 noites
@@ -44,7 +46,13 @@ CNF GRU 15/02/2027
   período. `JANELAS`, `NOITES` e `DIAS` no `.env` mudam isso; `JANELAS=29`
   testa todas as datas, mas demora bem mais.
 - **Cidade com data** = só aquela data (`agora`, `hoje`, `amanha`, `15/02`).
-- **Voo**: origem, destino, ida e, se quiser, volta. Só Booking e Expedia.
+- **Voo com data**: origem, destino, ida e, se quiser, volta. Pesquisa no
+  Skyscanner, Booking e Expedia.
+- **Voo em qualquer data**: `CNF GRU janeiro 2027` ou `London Madrid fev 2027`
+  (só ida). O script lê o calendário do mês no Skyscanner, que mostra o menor
+  preço de cada dia, e nos 2 dias mais baratos (`DIAS_VOO`) abre a busca
+  completa em todos os sites. Origem e destino podem ser a sigla do aeroporto
+  ou o nome de uma cidade grande; se ele não reconhecer a cidade, use a sigla.
 - **`estrelas=3`** na linha (ex.: `Nova York estrelas=3`) aceita 3 estrelas
   naquela cidade, mas só com nota 8,5 ou mais (`NOTA_MIN_ECONOMICO`). Para
   valer em todas, mude `MIN_ESTRELAS` no `.env`.

@@ -79,11 +79,13 @@ async function detalhar(nav, h) {
 }
 
 function urlVoos(p, cfg) {
+  const de = `${p.origem}.${p.origemCidade ? 'CITY' : 'AIRPORT'}`;
+  const para = `${p.destino}.${p.destinoCidade ? 'CITY' : 'AIRPORT'}`;
   const q = new URLSearchParams({
-    type: p.volta ? 'ROUNDTRIP' : 'ONEWAY', adults: p.adultos, cabinClass: 'ECONOMY', from: `${p.origem}.AIRPORT`, to: `${p.destino}.AIRPORT`,
+    type: p.volta ? 'ROUNDTRIP' : 'ONEWAY', adults: p.adultos, cabinClass: 'ECONOMY', from: de, to: para,
     depart: p.ida, ...(p.volta && { return: p.volta }), sort: 'CHEAPEST', locale: 'pt-br', selected_currency: cfg.moeda,
   });
-  return `${cfg.bookingVoosUrl}/flights/${p.origem}.AIRPORT-${p.destino}.AIRPORT/?${q}`;
+  return `${cfg.bookingVoosUrl}/flights/${de}-${para}/?${q}`;
 }
 async function buscarVoos(nav, p, cfg) {
   const url = urlVoos(p, cfg);

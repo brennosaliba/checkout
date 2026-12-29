@@ -122,13 +122,21 @@ ${p.hoteis.map((h, i) => { const o = h.maisBarato; return `<tr><td>${i + 1}</td>
 <p class="leve">Filtros: só hotéis, ${p.estrelas ?? cfg.minEstrelas}+ estrelas${(p.estrelas ?? cfg.minEstrelas) < 4 ? ` (abaixo de 4 estrelas só com nota ${n1(cfg.notaMinEconomico)} ou mais)` : ''}, mínimo de ${cfg.minReviews} reviews em cada site.${desc ? ` Anúncios descartados: ${desc}.` : ''}</p></div>${p.hoteis.map((h, i) => secaoHotel(h, i, p, cfg)).join('')}`;
 }
 
+const nomeMes = (m) => { const [a, x] = m.split('-').map(Number); return new Date(a, x - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }); };
+
 function blocoVoo(p) {
   const v = p.voos[0];
   const mesma = new Set(p.voos.map((x) => x.preco.moeda)).size === 1;
-  return `<div class="bloco"><h2>Voo ${p.origem} para ${p.destino}</h2><p>Ida ${data(p.ida)}${p.volta ? `, volta ${data(p.volta)}` : ''}, ${p.adultos} adulto(s)</p>${avisos(p.avisos)}
-${v ? `${mesma ? `<div class="escolha"><p><b>O mais barato que achei sai por ${dinheiro(v.preco)} ${em(v.site)}</b>: ${esc(v.cia)}, ${esc(v.saida)} → ${esc(v.chegada)}${v.paradas === 0 ? ', direto' : v.paradas ? `, com ${v.paradas} parada(s)` : ''}.</p></div>` : '<p>Os sites mostraram moedas diferentes, então a ordem não vale como comparação.</p>'}
-<table><tr><th>Preço</th><th>Site</th><th>Companhia</th><th>Ida</th>${p.volta ? '<th>Volta</th>' : ''}<th>Duração</th><th>Paradas</th></tr>${p.voos.map((x) => `<tr><td><b>${dinheiro(x.preco)}</b></td><td>${link(x.url, x.site)}</td><td>${esc(x.cia)}</td><td>${esc(x.saida)} → ${esc(x.chegada)}</td>${p.volta ? `<td>${esc(x.volta || 'escolher no site')}</td>` : ''}<td>${esc(x.duracao)}</td><td>${x.paradas == null ? '?' : x.paradas || 'direto'}</td></tr>`).join('')}</table>
-<p class="leve">Preço como o site mostra na lista. Pode ser por pessoa e sem bagagem: confira antes de comprar.</p>` : '<p>Nenhum voo encontrado.</p>'}</div>`;
+  const quando = p.flex ? `Qualquer data ${p.mes ? `em ${nomeMes(p.mes)}` : `entre ${data(p.inicio)} e ${data(p.fim)}`}, só ida` : `Ida ${data(p.ida)}${p.volta ? `, volta ${data(p.volta)}` : ''}`;
+  const baratos = [...(p.calendario || [])].sort((a, b) => a.preco.valor - b.preco.valor).slice(0, 8).sort((a, b) => a.data.localeCompare(b.data));
+  const menor = baratos.length ? Math.min(...baratos.map((d) => d.preco.valor)) : null;
+  const linha = (x) => `<tr><td><b>${comOriginal(x.preco)}</b></td>${p.flex ? `<td>${dia(x.data)}</td>` : ''}<td>${link(x.url, x.site)}</td><td>${esc(x.cia)}</td><td>${esc(x.saida)} → ${esc(x.chegada)}</td>${p.volta ? `<td>${esc(x.volta || 'escolher no site')}</td>` : ''}<td>${esc(x.duracao)}</td><td>${x.paradas == null ? '?' : x.paradas || 'direto'}</td></tr>`;
+  return `<div class="bloco"><h2>Voo ${p.origem} para ${p.destino}</h2><p>${quando}, ${p.adultos} adulto(s).</p>${avisos(p.avisos)}
+${v && mesma ? `<div class="escolha"><p><b>O mais barato que achei sai por ${dinheiro(v.preco)} ${em(v.site)}</b>${p.flex ? `, ${dia(v.data)}` : ''}: ${esc(v.cia)}, ${esc(v.saida)} → ${esc(v.chegada)}${v.paradas === 0 ? ', direto' : v.paradas ? `, com ${v.paradas} parada(s)` : ''}.</p></div>` : ''}
+${v && !mesma ? '<p>Os sites mostraram moedas diferentes, então a ordem não vale como comparação.</p>' : ''}
+${baratos.length ? `<h4>Dias mais baratos do período (calendário do Skyscanner)</h4><div class="datas">${baratos.map((d) => `<span class="${d.preco.valor === menor ? 'melhor' : ''}">${dia(d.data)}: ${dinheiro(d.preco)}</span>`).join('')}</div><p class="leve">O calendário mostra o menor preço visto em cada dia e pode estar um pouco desatualizado. Nos ${p.datas.length} dia(s) mais barato(s) abri a busca completa nos sites, que é a tabela abaixo.</p>` : ''}
+${v ? `<table><tr><th>Preço</th>${p.flex ? '<th>Data</th>' : ''}<th>Site</th><th>Companhia</th><th>Ida</th>${p.volta ? '<th>Volta</th>' : ''}<th>Duração</th><th>Paradas</th></tr>${p.voos.slice(0, 15).map(linha).join('')}</table>
+<p class="leve">Preço como o site mostra na lista. Pode ser por pessoa e sem bagagem: confira antes de comprar.</p>` : '<p>Nenhum voo encontrado na busca completa.</p>'}</div>`;
 }
 
 // Primeira página: a escolha de cada cidade, lado a lado.
