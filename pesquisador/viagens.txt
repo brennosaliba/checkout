@@ -1,0 +1,12 @@
+# Uma pesquisa por linha. Linhas com # são ignoradas.
+#
+# VOO:   origem destino ida [volta]
+# HOTEL: cidade entrada [saída]      (sem saída = 1 noite)
+# Datas: 15/01/2027, 15/01, hoje, agora, amanha. No hotel também vale "3 noites".
+# Extras: adultos=2 quartos=1
+#
+# Exemplos (tire o # e troque as datas):
+# CNF GRU 15/02/2027
+# CNF GRU 15/02/2027 20/02/2027 adultos=2
+
+HOTEL Cairo agora 3 noites

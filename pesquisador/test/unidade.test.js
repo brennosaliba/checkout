@@ -1,0 +1,182 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { lerEntrada } = require('../src/entrada');
+const t = require('../src/texto');
+const { resolverEscolha } = require('../src/linken');
+const { motivoDescarte, juntar, analisar, classificar } = require('../src/ranking');
+const { lerVoo, melhoresVoos } = require('../src/voos');
+const booking = require('../src/booking');
+const expedia = require('../src/expedia');
+const { Fila } = require('../src/fila');
+
+const ler = (s) => lerEntrada(s, { hoje: '2026-12-29', adultos: 1 });
+
+test('entrada: voos', () => {
+  const { pesquisas, erros } = ler('# comentario\nCNF GRU 15/02/2027\nvoo cnf gru 15/02/2027 20/02/2027 adultos=2\nGIG LIS 05/01');
+  assert.deepEqual(erros, []);
+  assert.deepEqual(pesquisas[0], { tipo: 'voo', origem: 'CNF', destino: 'GRU', ida: '2027-02-15', volta: null, adultos: 1 });
+  assert.equal(pesquisas[1].volta, '2027-02-20');
+  assert.equal(pesquisas[1].adultos, 2);
+  assert.equal(pesquisas[2].ida, '2027-01-05'); // sem ano e já passou: vai para o ano seguinte
+});
+
+test('entrada: hotéis', () => {
+  const { pesquisas, erros } = ler('HOTEL Cairo agora 3 noites\nhotel São Paulo 10/01/2027 12/01/2027 quartos=2\nRio de Janeiro amanha');
+  assert.deepEqual(erros, []);
+  assert.deepEqual(pesquisas[0], { tipo: 'hotel', cidade: 'Cairo', entrada: '2026-12-29', saida: '2027-01-01', noites: 3, adultos: 1, quartos: 1 });
+  assert.equal(pesquisas[1].cidade, 'São Paulo');
+  assert.equal(pesquisas[1].noites, 2);
+  assert.equal(pesquisas[1].quartos, 2);
+  assert.deepEqual([pesquisas[2].cidade, pesquisas[2].entrada, pesquisas[2].saida], ['Rio de Janeiro', '2026-12-30', '2026-12-31']);
+});
+
+test('entrada: erros apontam a linha', () => {
+  const { pesquisas, erros } = ler('CNF GRU\nCNF GRU 31/02/2027\nCNF GRU 01/01/2020\nvoo CNF 10/01/2027\nhotel 10/01/2027\nCNF GRU 10/02/2027 05/02/2027');
+  assert.equal(pesquisas.length, 0);
+  assert.equal(erros.length, 6);
+  assert.match(erros[0], /Linha 1.*faltou a data/);
+  assert.match(erros[1], /inválida/);
+  assert.match(erros[2], /já passou/);
+});
+
+test('texto: números, preços e notas', () => {
+  assert.equal(t.paraNumero('1.234,56'), 1234.56);
+  assert.equal(t.paraNumero('1,234.56'), 1234.56);
+  assert.equal(t.paraNumero('1.234'), 1234);
+  assert.equal(t.paraNumero('12,345'), 12345);
+  assert.deepEqual(t.preco('R$ 2.000 R$ 1.530'), { moeda: 'BRL', valor: 1530 });
+  assert.deepEqual(t.preco('EGP\u00a04,500'), { moeda: 'EGP', valor: 4500 });
+  assert.equal(t.preco('sem preço'), null);
+  assert.equal(t.nota('Com nota 8,6\n8,6\nFabuloso\n3.210 avaliações'), 8.6);
+  assert.equal(t.nota('9.2/10 Wonderful'), 9.2);
+  assert.equal(t.nota('10 de 10'), 10);
+  assert.equal(t.qtdReviews('Fabuloso · 3.210 avaliações'), 3210);
+  assert.equal(t.qtdReviews('1,204 verified reviews'), 1204);
+  assert.equal(t.qtdReviews('1 avaliação'), 1);
+  assert.equal(t.estrelas('5 de 5'), 5);
+  assert.equal(t.estrelas('Propriedade 4.5 estrelas'), 4.5);
+  assert.equal(t.estrelas('nada'), null);
+});
+
+test('texto: total da estadia na Expedia', () => {
+  assert.deepEqual(t.precoTotal('R$ 500\npor noite\nR$ 1.650 total\ninclui impostos e taxas', 3), { moeda: 'BRL', valor: 1650 });
+  assert.deepEqual(t.precoTotal('Total: R$ 1.650', 3), { moeda: 'BRL', valor: 1650 });
+  assert.deepEqual(t.precoTotal('R$ 500 por noite', 3), { moeda: 'BRL', valor: 1500, estimado: true });
+  assert.equal(t.precoTotal('R$ 700 R$ 500', 3), null);
+  assert.deepEqual(t.precoTotal('R$ 700 R$ 500', 1), { moeda: 'BRL', valor: 500, estimado: true });
+});
+
+test('texto: residência x hotel', () => {
+  for (const n of ['Nile View Apartments', 'Casa de Temporada Praia', 'Zamalek Residence', 'Cairo Hostel', 'Studio Luxo Centro', 'Pyramids Guest House', 'Sunny Holiday Home']) assert.equal(t.ehResidencia(n), true, n);
+  for (const n of ['Four Seasons Hotel Cairo at Nile Plaza', 'Marriott Mena House', 'Casa Grande Hotel', 'Villa Belle Epoque', 'Steigenberger Pyramids Cairo', 'Hilton Cairo Zamalek Residences Hotel']) assert.equal(t.ehResidencia(n), false, n);
+  assert.equal(t.ehResidencia('Nome Qualquer', 'Apartment'), true);
+  assert.equal(t.ehResidencia('Nome Qualquer', 'Hotel'), false);
+});
+
+test('texto: sentimento sobre o café', () => {
+  assert.equal(t.sentimento('Café da manhã excelente e variado. O quarto era ruim.', t.CAFE), 1);
+  assert.equal(t.sentimento('Quarto ótimo. O café da manhã deixa a desejar.', t.CAFE), -1);
+  assert.equal(t.sentimento('The breakfast was not very good.', t.CAFE), -1);
+  assert.equal(t.sentimento('O café da manhã não é bom.', t.CAFE), -1);
+  assert.equal(t.sentimento('Breakfast was great but cold.', t.CAFE), 0);
+  assert.equal(t.sentimento('Tomamos café da manhã às 8h.', t.CAFE), 0);
+});
+
+test('linken: escolha de sessões', () => {
+  const lista = [{ uuid: 'u1', name: 'A', status: 'stopped' }, { uuid: 'u2', name: 'B', status: 'running' }, { uuid: 'u3', name: 'C', status: 'stopped' }, { uuid: 'u4', name: '1', status: 'stopped' }];
+  const nomes = (x) => resolverEscolha(lista, x).map((s) => s.name);
+  assert.deepEqual(nomes('todas'), ['A', 'C', '1']);
+  assert.deepEqual(nomes('3, A'), ['C', 'A']);
+  assert.deepEqual(nomes('3-4'), ['C', '1']);
+  assert.deepEqual(nomes('1'), ['1']); // nome exato ganha do número
+  assert.deepEqual(nomes('u3,C'), ['C']);
+  assert.throws(() => nomes('B'), /em uso/);
+  assert.throws(() => nomes('9'), /fora da lista/);
+  assert.throws(() => nomes('Z'), /não achei/);
+  assert.throws(() => nomes(' , '), /nenhuma/);
+});
+
+const cfg = { minEstrelas: 4, minReviews: 300, moeda: 'BRL', bookingUrl: 'https://www.booking.com', bookingVoosUrl: 'https://flights.booking.com', expediaUrl: 'https://www.expedia.com.br' };
+
+test('ranking: filtros', () => {
+  const h = (x) => motivoDescarte({ nome: 'Hotel X', estrelas: 5, reviews: 900, nota: 8.5, ...x }, cfg);
+  assert.equal(h({}), null);
+  assert.equal(h({ estrelas: null }), null); // quem garante aí é o filtro do site
+  assert.equal(h({ estrelas: 3 }), 'estrelas');
+  assert.equal(h({ reviews: 299 }), 'poucos reviews');
+  assert.equal(h({ reviews: null }), 'poucos reviews');
+  assert.equal(h({ nome: 'Nile Apartments' }), 'residência');
+  assert.equal(h({ tipo: 'Apartment' }), 'residência');
+});
+
+test('ranking: junta o mesmo hotel e não mistura parecidos', () => {
+  const o = (site, nome, valor, nota = 9, reviews = 1000) => ({ site, nome, nota, reviews, estrelas: 5, preco: valor && { moeda: 'BRL', valor } });
+  const r = juntar(
+    [o('Booking', 'Four Seasons Hotel Cairo at Nile Plaza', 3000), o('Booking', 'Hilton Cairo Zamalek', 900), o('Booking', 'Kempinski Nile Hotel', 1500)],
+    [o('Expedia', 'Four Seasons Hotel Cairo At Nile Plaza', 2800), o('Expedia', 'Hilton Cairo Heliopolis', 700), o('Expedia', 'Four Seasons Hotel Cairo at The First Residence', 2500)],
+    'Cairo',
+  );
+  assert.equal(r.length, 5);
+  assert.deepEqual(r[0].ofertas.map((x) => x.site), ['Booking', 'Expedia']);
+  const fs = analisar(r[0]);
+  assert.equal(fs.maisBarato.site, 'Expedia');
+  assert.equal(fs.reviews, 2000);
+});
+
+test('ranking: ordem e pesos', () => {
+  const h = (nome, nota, reviews, valor, textos = [], subnotas = {}) => analisar({ nome, ofertas: [{ site: 'Booking', nome, nota, reviews, preco: { moeda: 'BRL', valor }, textos, subnotas }] });
+  const cafeBom = Array.from({ length: 4 }, (_, i) => ({ texto: `Café da manhã excelente, opção ${i}`, tom: 1 }));
+  const cafeRuim = Array.from({ length: 4 }, (_, i) => ({ texto: `Café da manhã fraco e repetitivo ${i}`, tom: -1 }));
+  const r = classificar([h('Ruim', 8.8, 2000, 1000, cafeRuim), h('Bom', 8.8, 2000, 1000, cafeBom), h('PoucosReviews', 9.0, 300, 1000)]);
+  assert.deepEqual(r.map((x) => x.nome), ['Bom', 'PoucosReviews', 'Ruim']);
+  assert.ok(r[0].cafe.nota > 8 && r[2].cafe.nota < 2);
+  assert.equal(r[1].cafe.nota, null);
+  // moedas diferentes: não compara preço
+  const a = h('A', 9, 1000, 100);
+  const b = analisar({ nome: 'B', ofertas: [{ site: 'Booking', nome: 'B', nota: 9, reviews: 1000, preco: { moeda: 'USD', valor: 5 } }] });
+  classificar([a, b]);
+  assert.equal(a.pontos, b.pontos);
+});
+
+test('cartões e URLs dos sites', () => {
+  const p = { cidade: 'Cairo', entrada: '2026-12-29', saida: '2027-01-01', noites: 3, adultos: 2, quartos: 1 };
+  const ub = new URL(booking.urlHoteis(p, cfg));
+  assert.equal(ub.searchParams.get('nflt'), 'ht_id=204;class=4;class=5');
+  assert.equal(ub.searchParams.get('checkout'), '2027-01-01');
+  const ue = new URL(expedia.urlHoteis(p, cfg));
+  assert.deepEqual(ue.searchParams.getAll('star'), ['40', '50']);
+  assert.equal(ue.searchParams.get('lodging'), 'HOTEL');
+  const v = { origem: 'CNF', destino: 'GRU', ida: '2027-02-15', volta: '2027-02-20', adultos: 1 };
+  assert.match(decodeURIComponent(expedia.urlVoos(v, cfg)), /leg1=from:CNF,to:GRU,departure:15\/02\/2027TANYT/);
+  assert.match(decodeURIComponent(expedia.urlVoos(v, { ...cfg, expediaUrl: 'https://www.expedia.com' })), /departure:02\/15\/2027TANYT/);
+  assert.match(booking.urlVoos(v, cfg), /\/flights\/CNF\.AIRPORT-GRU\.AIRPORT\/\?type=ROUNDTRIP.*return=2027-02-20/);
+
+  const cb = booking.lerCartao({ titulo: 'Hotel Um', link: 'https://b/hotel/eg/um.html?x=1', foto: 'f', rotulos: '5 de 5', campos: { 'review-score': 'Com nota 8,6\n8,6\nFabuloso\n3.210 avaliações', 'price-and-discounted-price': 'R$ 2.000 R$ 1.500', 'taxes-and-charges': '+ R$ 300 de impostos e taxas', address: 'Zamalek, Cairo', distance: 'a 2 km do centro' } });
+  assert.deepEqual([cb.nota, cb.reviews, cb.estrelas, cb.preco.valor, cb.url], [8.6, 3210, 5, 1800, 'https://b/hotel/eg/um.html']);
+  const ce = expedia.lerCartao({ titulo: 'Galeria de fotos', titulos: ['Galeria de fotos de Hotel Um', 'Hotel Um'], link: 'https://e/h1.Hotel-Information?a=1', foto: 'f', rotulos: '', ocultos: '9,0 de 10\n5 de 5', texto: 'Hotel Um\n9,0\nMaravilhoso\n1.204 avaliações\nR$ 550\npor noite\nR$ 1.700 total', campos: {} }, 3);
+  assert.deepEqual([ce.nome, ce.nota, ce.reviews, ce.preco.valor], ['Hotel Um', 9, 1204, 1700]);
+});
+
+test('voos', () => {
+  const v = lerVoo({ texto: 'LATAM Airlines\n06:10\nCNF\n07:25\nGRU\nDireto\n1h 15min\nR$ 412', rotulos: '', campos: {} }, 'Booking', 'u');
+  assert.deepEqual([v.cia, v.saida, v.chegada, v.paradas, v.preco.valor, v.duracao], ['LATAM', '06:10', '07:25', 0, 412, '1h 15min']);
+  const e = lerVoo({ texto: '6:10am - 9:40am\nGol\n1 parada\n3h 30m\nR$ 380 R$ 350', rotulos: '', campos: {} }, 'Expedia', 'u');
+  assert.deepEqual([e.cia, e.paradas, e.preco.valor], ['GOL', 1, 350]);
+  assert.equal(lerVoo({ texto: 'propaganda', rotulos: '', campos: {} }, 'x', 'u'), null);
+  assert.deepEqual(melhoresVoos([e, v, { ...v }]).map((x) => x.preco.valor), [350, 412]);
+});
+
+test('fila: nunca usa a mesma sessão duas vezes ao mesmo tempo', async () => {
+  const fila = new Fila(['s1', 's2']);
+  const emUso = new Set();
+  let pico = 0;
+  await Promise.all(Array.from({ length: 9 }, (_, i) => fila.usar(async (s) => {
+    assert.ok(!emUso.has(s));
+    emUso.add(s); pico = Math.max(pico, emUso.size);
+    await new Promise((r) => setTimeout(r, 5));
+    emUso.delete(s);
+    if (i === 3) throw new Error('falha');
+  }).catch(() => {})));
+  assert.equal(pico, 2);
+  assert.equal(fila.livres.length, 2);
+});

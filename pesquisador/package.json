@@ -1,0 +1,16 @@
+{
+  "name": "pesquisador-viagem",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pesquisa voos e hotéis no Booking e na Expedia pelo Linken Sphere e gera um relatório em PDF",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "playwright-core": "^1.60.0"
+  }
+}
