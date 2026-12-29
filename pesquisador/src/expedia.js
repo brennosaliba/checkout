@@ -10,7 +10,7 @@ function criar(nome, chaveUrl, { voos = true } = {}) {
     const q = new URLSearchParams({
       destination: p.cidade, startDate: p.entrada, endDate: p.saida, d1: p.entrada, d2: p.saida, adults: p.adultos, rooms: p.quartos, lodging: 'HOTEL', sort: 'RECOMMENDED',
     });
-    for (const n of [10, 20, 30, 40, 50]) if (n >= cfg.minEstrelas * 10) q.append('star', n);
+    for (const n of [10, 20, 30, 40, 50]) if (n >= (p.estrelas ?? cfg.minEstrelas) * 10) q.append('star', n);
     return `${cfg[chaveUrl]}/Hotel-Search?${q}`;
   }
 
@@ -88,4 +88,4 @@ function criar(nome, chaveUrl, { voos = true } = {}) {
   }
   return { nome, buscarHoteis, detalhar, urlHoteis, urlVoos, lerCartao, ...(voos && { buscarVoos }) };
 }
-module.exports = { ...criar('Expedia', 'expediaUrl'), criar };
+module.exports = { ...criar('Expedia BR', 'expediaUrl'), criar };

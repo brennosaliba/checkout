@@ -2,11 +2,13 @@ const { semAcento } = require('./entrada');
 const { ehResidencia, sentimento, CAFE, LOCAL } = require('./texto');
 
 // Motivo para descartar, ou null se o hotel passa.
-function motivoDescarte(h, cfg) {
+function motivoDescarte(h, cfg, minEstrelas = cfg.minEstrelas) {
   if (ehResidencia(h.nome, h.tipo)) return 'residência';
-  if (h.estrelas != null && h.estrelas < cfg.minEstrelas) return 'estrelas';
+  if (h.estrelas != null && h.estrelas < minEstrelas) return 'estrelas';
   if (h.reviews == null || h.reviews < cfg.minReviews) return 'poucos reviews';
   if (h.nota == null) return 'sem nota';
+  // Hotel de menos de 4 estrelas só entra se os hóspedes avaliarem muito bem.
+  if (h.estrelas != null && h.estrelas < 4 && h.nota < cfg.notaMinEconomico) return 'nota baixa para menos de 4 estrelas';
   return null;
 }
 
@@ -70,7 +72,9 @@ function analisar(hotel) {
   const precos = os.filter((o) => o.preco);
   hotel.maisBarato = null;
   if (precos.length && precos.every((o) => o.preco.moeda === precos[0].preco.moeda)) {
-    hotel.maisBarato = precos.reduce((a, b) => (b.preco.valor < a.preco.valor ? b : a));
+    // Total de verdade ganha de preço estimado (diária sem impostos), que só vale se não houver outro.
+    const exatos = precos.filter((o) => !o.preco.estimado);
+    hotel.maisBarato = (exatos.length ? exatos : precos).reduce((a, b) => (b.preco.valor < a.preco.valor ? b : a));
   }
   return hotel;
 }
@@ -97,7 +101,9 @@ function precosPorJanela(hotel) {
     for (const j of o.precos || []) {
       const atual = mapa.get(j.entrada);
       if (atual && atual.preco.moeda !== j.preco.moeda) continue;
-      if (!atual || j.preco.valor < atual.preco.valor) mapa.set(j.entrada, { ...j, site: o.site });
+      // Total de verdade ganha de diária estimada; entre iguais, o menor.
+      const melhor = !atual || (!!atual.preco.estimado === !!j.preco.estimado ? j.preco.valor < atual.preco.valor : !j.preco.estimado);
+      if (melhor) mapa.set(j.entrada, { ...j, site: o.site });
     }
   }
   return [...mapa.values()].sort((a, b) => a.entrada.localeCompare(b.entrada));

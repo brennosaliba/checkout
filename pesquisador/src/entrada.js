@@ -50,10 +50,11 @@ function lerLinha(linha, hoje, op) {
   let noites = 0;
   let flex = false;
   let texto = linha
-    .replace(/\b(adultos|quartos)\s*=\s*(\d+)/gi, (_, k, v) => { extras[k.toLowerCase()] = Number(v); return ' '; })
+    .replace(/\b(adultos|quartos|estrelas)\s*=\s*(\d+)/gi, (_, k, v) => { extras[k.toLowerCase()] = Number(v); return ' '; })
     .replace(/(^|\s)(\d+)\s*(?:noites?|di[aá]rias?|dias?)(?=\s|$)/gi, (_, e, n) => { noites = Number(n); return ' '; })
     .replace(/(^|\s)(flex|flex[ií]vel|qualquer data)(?=\s|$)/gi, () => { flex = true; return ' '; });
   if (extras.adultos < 1 || extras.quartos < 1) throw new Error('adultos e quartos precisam ser pelo menos 1');
+  if (extras.estrelas != null && (extras.estrelas < 1 || extras.estrelas > 5)) throw new Error('estrelas vai de 1 a 5');
 
   let tipo = null;
   texto = texto.trim().replace(/^(voos?|vôos?|hot[eé]l|hot[eé]is)\b[\s:;-]*/i, (m) => {

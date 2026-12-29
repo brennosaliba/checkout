@@ -43,8 +43,19 @@ function nota(texto) {
     || t.match(/(?:^|\n|\s)(10|\d[.,]\d)(?=\s|$)/);
   return m ? paraNumero(m[1]) : null;
 }
+// Para cartões lidos pelo texto inteiro: só aceita o número que está colado numa palavra de avaliação,
+// para não confundir com "2,5 km do centro".
+const PALAVRA_NOTA = '(?:excepcional|excelente|muito bom|bom|fabuloso|maravilhoso|soberbo|agradável|incrível|exceptional|excellent|very good|good|wonderful|superb|fabulous|awesome|amazing|pleasant|review score|guest rating|nota)';
+function notaPertoDePalavra(texto) {
+  const t = limpar(texto).replace(/\n+/g, ' ');
+  const m = t.match(new RegExp(`\\b(10|\\d[.,]\\d)\\s*(?:\\/\\s*10)?\\s*${PALAVRA_NOTA}`, 'i'))
+    || t.match(new RegExp(`${PALAVRA_NOTA}\\s*:?\\s*(10|\\d[.,]\\d)(?![.,]?\\d)`, 'i'))
+    || t.match(/\b(10|\d[.,]\d)\s*(?:\/\s*10|de 10|out of 10)/i);
+  return m ? paraNumero(m[1]) : null;
+}
+
 function qtdReviews(texto) {
-  const m = limpar(texto).match(/(\d[\d.,]*)\s*(?:avaliaç(?:ões|ão)|comentários?|opini(?:ões|ão)|(?:\w+ )?reviews?)/i);
+  const m = limpar(texto).match(/(\d[\d.,]*)\s*(?:avaliaç(?:ões|ão)|comentários?|opini(?:ões|ão)|classificaç(?:ões|ão)|(?:\w+ )?reviews?|(?:\w+ )?ratings?)/i);
   return m ? Number(m[1].replace(/\D/g, '')) : null;
 }
 function estrelas(texto) {
@@ -77,4 +88,4 @@ function sentimento(texto, assunto) {
   return bom === ruim ? 0 : bom ? 1 : -1;
 }
 
-module.exports = { limpar, paraNumero, valores, preco, precoTotal, nota, qtdReviews, estrelas, ehResidencia, sentimento, CAFE, LOCAL };
+module.exports = { limpar, paraNumero, valores, preco, precoTotal, nota, notaPertoDePalavra, qtdReviews, estrelas, ehResidencia, sentimento, CAFE, LOCAL };

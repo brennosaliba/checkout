@@ -43,6 +43,20 @@ function sites(base) {
     const rs = (t) => `R$ ${Math.round(Number(t.replace(/\D/g, '')) * fator).toLocaleString('pt-BR')}`;
     const ok = (corpo, tipo = 'text/html; charset=utf-8') => { res.writeHead(200, { 'content-type': tipo }); res.end(corpo); };
     const h = HOTEIS.find((x) => u.pathname.includes(`/${x.id}.`));
+    // Agoda: cartões com data-selenium, sem estrelas, diária sem impostos.
+    if (u.pathname === '/agoda/pt-br/search') {
+      assert.equal(u.searchParams.get('priceCur'), 'BRL');
+      const lista = [...HOTEIS.filter((x) => x.e), { id: 'misterio', e: 'Mystery Stars Hotel', en: '9,5', er: '5.000', et: 'R$ 300' }];
+      return ok(html(lista.map((x) => `<li data-selenium="hotel-item"><a href="/agoda/pt-br/${x.id}/hotel/cairo-eg.html?los=2"><span data-selenium="hotel-name">${x.e}</span></a><div>2,5 km do centro</div><div>${x.en} Excelente</div><div>${x.er} avaliações</div><div>${rs(x.et.replace(/\d$/, ''))}</div><div>Por noite antes de impostos e taxas</div></li>`).join('')));
+    }
+    // Priceline: sem o seletor esperado, para exercitar a leitura pelos links. Preço em dólar.
+    if (u.pathname.startsWith('/pcln/relax/in/')) {
+      return ok(html(HOTEIS.filter((x) => x.e).map((x) => `<div class="qualquer"><div><a href="/pcln/relax/at/${HOTEIS.indexOf(x) + 100}"><h3>${x.e}</h3></a><span aria-label="${x.est} star"></span><p>${x.en.replace(',', '.')} Very Good (${x.er.replace('.', ',')} Ratings)</p><p>$${Math.round(Number(x.et.replace(/\D/g, '')) * fator / 12)}</p></div></div>`).join('')));
+    }
+    if (u.pathname.startsWith('/agoda/') || u.pathname.startsWith('/pcln/relax/at/')) {
+      const g = HOTEIS[Number(u.pathname.split('/relax/at/')[1]) - 100] || HOTEIS.find((x) => u.pathname.includes(`/${x.id}`)) || { id: 'misterio', e: 'Mystery Stars Hotel', en: '9,5', er: '5.000' };
+      return ok(html(`${ld(g, g.e, g.en, g.er)}<h1>${g.e}</h1><p itemprop="reviewBody">Breakfast was excellent and the location is perfect for walking.</p>`));
+    }
     if (/\.png$/.test(u.pathname)) return ok(png(...[[20, 80, 110], [200, 150, 60], [60, 130, 90]][u.pathname.length % 3]), 'image/png');
     if (u.pathname.startsWith('/searchresults')) {
       assert.equal(u.searchParams.get('nflt'), 'ht_id=204;class=4;class=5');
@@ -110,7 +124,7 @@ function linkenFalso() {
   fs.writeFileSync(txt, `# ensaio\nCNF GRU ${d(10)}\nCairo agora 3 noites\nParis\n`);
   const filho = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'index.js'), txt], {
     stdio: 'inherit',
-    env: { ...process.env, LS_API_URL: `http://127.0.0.1:${ls.servidor.address().port}`, LS_SESSION: process.env.LS_SESSION ?? 'todas', BOOKING_URL: base, BOOKING_VOOS_URL: base, EXPEDIA_URL: base, HOTELS_URL: `${base}/hcom`, NOITES: '2', JANELAS: '6', DIAS: '30', PASTA_SAIDA: pasta, PAUSA_MS: '40', ESPERA_MS: '3000', MIN_ESTRELAS: '4', MIN_REVIEWS: '300', MAX_HOTEIS: '6', ADULTOS: '1', MOEDA: 'BRL', PDF_NAVEGADOR: CHROME || '' },
+    env: { ...process.env, LS_API_URL: `http://127.0.0.1:${ls.servidor.address().port}`, LS_SESSION: process.env.LS_SESSION ?? 'todas', BOOKING_URL: base, BOOKING_VOOS_URL: base, EXPEDIA_URL: base, HOTELS_URL: `${base}/hcom`, EXPEDIA_COM_URL: base, AGODA_URL: `${base}/agoda`, PRICELINE_URL: `${base}/pcln`, COTACOES: 'USD=5.50', SITES: 'booking,expedia,hotels,agoda,priceline', NOTA_MIN_ECONOMICO: '8.5', NOITES: '2', JANELAS: '6', DIAS: '30', PASTA_SAIDA: pasta, PAUSA_MS: '40', ESPERA_MS: '3000', MIN_ESTRELAS: '4', MIN_REVIEWS: '300', MAX_HOTEIS: '6', ADULTOS: '1', MOEDA: 'BRL', PDF_NAVEGADOR: CHROME || '' },
   });
   const codigo = await new Promise((r) => filho.on('exit', r));
   ls.servidor.close(); web.close();
@@ -123,10 +137,11 @@ function linkenFalso() {
   assert.deepEqual(ls.log.filter((l) => l.includes('start')).sort(), ['POST /sessions/start u1', 'POST /sessions/start u2']);
   assert.deepEqual(ls.log.filter((l) => l.includes('stop')).sort(), ['POST /sessions/stop u1', 'POST /sessions/stop u2']);
   assert.ok(ls.sessoes.slice(0, 2).every((s) => s.status === 'stopped'), 'sessão ficou aberta');
-  for (const fora of ['Apartments', 'Brand New Tower', 'Budget Inn']) assert.ok(!rel.includes(fora), `${fora} devia ter sido filtrado`);
-  for (const dentro of ['Grand Nile Palace Hotel', 'Pyramids Royal House', 'Citadel Gardens Hotel', 'Rua nilo, 100', 'data:image/png;base64', 'Hotéis em Paris', 'Testei 6 períodos', 'Preço por data', 'Hotels.com', 'Resumo: o que eu escolheria', 'LATAM']) assert.ok(rel.includes(dentro), `faltou "${dentro}" no relatório`);
+  for (const fora of ['Apartments', 'Brand New Tower', 'Budget Inn', 'Mystery Stars']) assert.ok(!rel.includes(fora), `${fora} devia ter sido filtrado`);
+  for (const dentro of ['Grand Nile Palace Hotel', 'Pyramids Royal House', 'Citadel Gardens Hotel', 'Rua nilo, 100', 'data:image/png;base64', 'Hotéis em Paris', 'Testei 6 períodos', 'Preço por data', 'Hotels.com', 'Agoda', 'Priceline', 'Câmbio usado', '1 USD = R$', 'diária sem impostos', 'Resumo: o que eu escolheria', 'LATAM']) assert.ok(rel.includes(dentro), `faltou "${dentro}" no relatório`);
   assert.match(rel, /Em Cairo eu ficaria no /);
   assert.match(rel, /O melhor preço é R\$\s[\d.]+ no Hotels\.com, de /);
+  assert.match(rel, /≈ R\$\s[\d.]+\* <span class="leve">\(US\$\s\d+\)/);
   assert.ok(!/debug/.test(arqs.join()), 'gerou tela de erro');
   console.log(`\nEnsaio OK. Relatório em ${path.join(pasta, pdf)}`);
 })().catch((e) => { console.error(`\nEnsaio FALHOU: ${e.message}`); process.exit(1); });

@@ -1,15 +1,16 @@
 # Pesquisador de viagem (Linken Sphere)
 
-Lê um `viagens.txt` com cidades e voos, pesquisa no **Booking**, na **Expedia**
-e no **Hotels.com** usando sessões do Linken Sphere e gera um **relatório em
-PDF** dizendo qual hotel vale mais a pena em cada cidade: fotos, endereço, nota
-e reviews em cada site, o que os hóspedes falam do café da manhã e da
-localização, o melhor preço e em qual site e data ele aparece.
+Lê um `viagens.txt` com cidades e voos, pesquisa em **Booking**, **Expedia**
+(.com.br e .com), **Hotels.com**, **Agoda** e **Priceline** usando sessões do
+Linken Sphere e gera um **relatório em PDF** dizendo qual hotel vale mais a
+pena em cada cidade: fotos, endereço, nota e reviews em cada site, o que os
+hóspedes falam do café da manhã e da localização, o melhor preço e em qual
+site e data ele aparece.
 
 Filtros dos hotéis:
 
 - só hotel (apartamento, residência, hostel e parecidos ficam de fora)
-- 4 estrelas ou mais
+- 4 estrelas ou mais (dá para aceitar 3 estrelas com nota alta, veja abaixo)
 - mínimo de 300 reviews em cada site
 
 ## Instalação
@@ -44,6 +45,9 @@ CNF GRU 15/02/2027
   testa todas as datas, mas demora bem mais.
 - **Cidade com data** = só aquela data (`agora`, `hoje`, `amanha`, `15/02`).
 - **Voo**: origem, destino, ida e, se quiser, volta. Só Booking e Expedia.
+- **`estrelas=3`** na linha (ex.: `Nova York estrelas=3`) aceita 3 estrelas
+  naquela cidade, mas só com nota 8,5 ou mais (`NOTA_MIN_ECONOMICO`). Para
+  valer em todas, mude `MIN_ESTRELAS` no `.env`.
 
 ## Rodando
 
@@ -73,8 +77,18 @@ O PDF sai em `relatorios/`, junto com uma cópia em HTML.
 
 ## Bom saber
 
+- **Sites:** `SITES` no `.env` liga e desliga cada um. Booking, Expedia e
+  Hotels.com têm leitor próprio. Agoda e Priceline usam um leitor mais
+  genérico e costumam mostrar a diária sem impostos: esse preço sai marcado
+  com `*` e não é tratado como "o mais barato" quando existe um total de
+  verdade em outro site. Nesses dois, um hotel só entra se as estrelas
+  aparecerem na página ou se outro site confirmar que é o mesmo hotel.
+- **Moeda:** Expedia.com e Priceline vêm em dólar. O script converte pela
+  cotação do dia (marcado com `≈`) e mostra o valor original ao lado. O cartão
+  pode cobrar outra taxa e IOF.
+
 - A navegação é em ritmo de gente: rola a página aos poucos e faz pausas
-  variadas entre uma página e outra. Seis cidades flexíveis dão umas 100
+  variadas entre uma página e outra. Cinco cidades flexíveis em seis sites dão umas 180
   buscas, então vale usar várias sessões.
 - Se um site pedir verificação (captcha), o script avisa em qual sessão e
   espera você resolver na janela. Ele não tenta burlar.

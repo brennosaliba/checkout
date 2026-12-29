@@ -6,7 +6,8 @@
 #                                                     Lisboa 10/03/2027 14/03/2027
 # VOO: origem destino ida [volta]                ex.: CNF GRU 15/02/2027
 # Datas: 15/01/2027, 15/01, hoje, agora, amanha.
-# Extras: adultos=2 quartos=1
+# Extras: adultos=2 quartos=1 estrelas=3
+#   estrelas=3 aceita 3 estrelas naquela cidade, desde que a nota seja 8,5 ou mais.
 
 Nova York
 Belo Horizonte

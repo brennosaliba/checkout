@@ -113,7 +113,7 @@ test('linken: escolha de sessões', () => {
   assert.throws(() => nomes(' , '), /nenhuma/);
 });
 
-const cfg = { minEstrelas: 4, minReviews: 300, moeda: 'BRL', bookingUrl: 'https://www.booking.com', bookingVoosUrl: 'https://flights.booking.com', expediaUrl: 'https://www.expedia.com.br', hotelsUrl: 'https://www.hoteis.com' };
+const cfg = { minEstrelas: 4, minReviews: 300, notaMinEconomico: 8.5, agodaUrl: 'https://www.agoda.com', pricelineUrl: 'https://www.priceline.com', expediaComUrl: 'https://www.expedia.com', moeda: 'BRL', bookingUrl: 'https://www.booking.com', bookingVoosUrl: 'https://flights.booking.com', expediaUrl: 'https://www.expedia.com.br', hotelsUrl: 'https://www.hoteis.com' };
 
 test('ranking: filtros', () => {
   const h = (x) => motivoDescarte({ nome: 'Hotel X', estrelas: 5, reviews: 900, nota: 8.5, ...x }, cfg);
@@ -186,6 +186,47 @@ test('hotels.com e preço por janela', () => {
     { site: 'Hotels.com' },
   ] });
   assert.deepEqual(j.map((x) => [x.entrada, x.site, x.preco.valor]), [['2027-01-05', 'Booking', 700], ['2027-01-10', 'Expedia', 850]]);
+});
+
+test('estrelas mais baixas só com nota alta', () => {
+  const h = (x) => motivoDescarte({ nome: 'Hotel X', reviews: 900, ...x }, cfg, 3);
+  assert.equal(h({ estrelas: 3, nota: 8.9 }), null);
+  assert.equal(h({ estrelas: 3, nota: 8.2 }), 'nota baixa para menos de 4 estrelas');
+  assert.equal(h({ estrelas: 2, nota: 9.5 }), 'estrelas');
+  assert.equal(h({ estrelas: 4, nota: 7.9 }), null);
+  const { pesquisas, erros } = ler('Nova York estrelas=3\nParis estrelas=9');
+  assert.equal(pesquisas[0].estrelas, 3);
+  assert.match(erros[0], /1 a 5/);
+});
+
+test('câmbio e preço estimado', () => {
+  const cot = require('../src/cotacoes');
+  const taxas = cot.ler('USD=5,60, eur:6.1');
+  assert.deepEqual(taxas, { USD: 5.6, EUR: 6.1 });
+  assert.throws(() => cot.ler('dolar=5'), /não entendi/);
+  const usadas = new Set();
+  assert.deepEqual(cot.converter({ moeda: 'USD', valor: 100, estimado: true }, cfg, taxas, usadas), { moeda: 'BRL', valor: 560, estimado: true, original: { moeda: 'USD', valor: 100 } });
+  assert.deepEqual([...usadas], ['USD']);
+  assert.deepEqual(cot.converter({ moeda: 'BRL', valor: 100 }, cfg, taxas), { moeda: 'BRL', valor: 100 });
+  assert.deepEqual(cot.converter({ moeda: 'EGP', valor: 100 }, cfg, taxas), { moeda: 'EGP', valor: 100 }); // sem cotação: fica como está
+  // diária sem impostos não ganha de um total de verdade
+  const o = (site, valor, estimado) => ({ site, nome: 'H', nota: 9, reviews: 1000, preco: { moeda: 'BRL', valor, estimado } });
+  assert.equal(analisar({ nome: 'H', ofertas: [o('Booking', 1000), o('Agoda', 800, true)] }).maisBarato.site, 'Booking');
+  assert.equal(analisar({ nome: 'H', ofertas: [o('Priceline', 900, true), o('Agoda', 800, true)] }).maisBarato.site, 'Agoda');
+});
+
+test('agoda e priceline: cartão lido pelo texto', () => {
+  const agoda = require('../src/agoda');
+  const c = agoda.lerCartao({ texto: 'Nile Grand Hotel\nZamalek, Cairo - 2,5 km do centro\n8,9 Excelente\n1.500 avaliações\nR$ 400\nPor noite antes de impostos e taxas', rotulos: '', titulos: [], titulo: '', link: 'https://www.agoda.com/pt-br/nile-grand/hotel/cairo-eg.html?x=1', foto: '', campos: { 'hotel-name': 'Nile Grand Hotel' } }, 2);
+  assert.deepEqual([c.nome, c.nota, c.reviews, c.preco.valor, c.preco.estimado, c.estrelas], ['Nile Grand Hotel', 8.9, 1500, 800, true, null]);
+  assert.equal(agoda.estrelasIncertas, true);
+  const pcln = require('../src/priceline');
+  const d = pcln.lerCartao({ texto: 'The Midtown Hotel\n0.4 mi from center\n8.6 Very Good (2,310 Ratings)\n$189', rotulos: '4 star', titulos: ['The Midtown Hotel'], titulo: '', link: 'https://www.priceline.com/relax/at/123?a=1', foto: '', campos: {} }, 2);
+  assert.deepEqual([d.nome, d.nota, d.reviews, d.preco, d.estrelas, d.url], ['The Midtown Hotel', 8.6, 2310, { moeda: 'USD', valor: 378, estimado: true }, 4, 'https://www.priceline.com/relax/at/123']);
+  assert.equal(t.notaPertoDePalavra('2,5 km do centro\nSem avaliação'), null);
+  const { sitesAtivos } = require('../src/sites');
+  assert.deepEqual(sitesAtivos({ sites: ['agoda', 'booking'] }).map((x) => x.nome), ['Agoda', 'Booking']);
+  assert.throws(() => sitesAtivos({ sites: ['trivago'] }), /não conheço/);
 });
 
 test('voos', () => {

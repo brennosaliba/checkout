@@ -5,7 +5,7 @@ const CARTAO = '[data-testid="property-card"]';
 const VOO = '[data-testid="searchresults_card"], [id^="flight-card-"]';
 
 function urlHoteis(p, cfg) {
-  const classes = [1, 2, 3, 4, 5].filter((n) => n >= cfg.minEstrelas).map((n) => `class=${n}`);
+  const classes = [1, 2, 3, 4, 5].filter((n) => n >= (p.estrelas ?? cfg.minEstrelas)).map((n) => `class=${n}`);
   const q = new URLSearchParams({
     ss: p.cidade, checkin: p.entrada, checkout: p.saida, group_adults: p.adultos, no_rooms: p.quartos, group_children: 0,
     selected_currency: cfg.moeda, nflt: ['ht_id=204', ...classes].join(';'), // 204 = categoria "Hotéis"

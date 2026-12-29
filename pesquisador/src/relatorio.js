@@ -7,10 +7,13 @@ const dia = (d) => { const [a, m, x] = d.split('-').map(Number); return new Date
 const periodo = (o) => `${dia(o.entrada)} a ${dia(o.saida)}`;
 const n1 = (n) => (n == null ? 'sem dado' : n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 const mil = (n) => n.toLocaleString('pt-BR');
-const dinheiro = (p) => (p ? p.valor.toLocaleString('pt-BR', { style: 'currency', currency: p.moeda, maximumFractionDigits: 0 }) + (p.estimado ? '*' : '') : 'sem preço');
+const moeda = (p) => p.valor.toLocaleString('pt-BR', { style: 'currency', currency: p.moeda, maximumFractionDigits: 0 });
+// "≈" = convertido de outra moeda; "*" = estimado a partir da diária.
+const dinheiro = (p) => (p ? `${p.original ? '≈ ' : ''}${moeda(p)}${p.estimado ? '*' : ''}` : 'sem preço');
+const comOriginal = (p) => (p?.original ? `${dinheiro(p)} <span class="leve">(${moeda(p.original)})</span>` : dinheiro(p));
 const curto = (t, m = 320) => (t.length > m ? `${t.slice(0, m).replace(/\s\S*$/, '')}...` : t);
-const estrelas = (h, cfg) => (h.estrelas ? `${String(h.estrelas).replace('.', ',')} estrelas` : `${cfg.minEstrelas}+ estrelas (pelo filtro do site)`);
-const em = (site) => (site === 'Expedia' ? 'na Expedia' : `no ${site}`);
+const estrelas = (h, p, cfg) => (h.estrelas ? `${String(h.estrelas).replace('.', ',')} estrelas` : `${p.estrelas ?? cfg.minEstrelas}+ estrelas (pelo filtro do site)`);
+const em = (site) => (/^(Expedia|Agoda|Priceline)/.test(site) ? `na ${site}` : `no ${site}`);
 const noites = (n) => `${n} noite${n > 1 ? 's' : ''}`;
 
 const CSS = `
@@ -42,10 +45,14 @@ function ondeReservar(h) {
   if (!h.maisBarato) return 'Os sites mostraram moedas diferentes, então não dá para comparar direto.';
   const m = h.maisBarato;
   const quando = `${dinheiro(m.preco)} ${em(m.site)}, de ${periodo(m)}`;
-  if (com.length === 1) return `Só o ${m.site} mostrou preço: ${quando}.`;
-  const segundo = com.filter((o) => o !== m).reduce((a, b) => (b.preco.valor < a.preco.valor ? b : a));
+  if (com.length === 1) return `Só ${em(m.site).slice(1)} apareceu preço: ${quando}.`;
+  // Diária sem impostos que parece mais barata: aviso, mas não trato como o melhor preço.
+  const isca = m.preco.estimado ? null : com.filter((o) => o.preco.estimado && o.preco.valor < m.preco.valor).sort((a, b) => a.preco.valor - b.preco.valor)[0];
+  const alerta = isca ? ` ${em(isca.site).replace(/^n/, 'N')} aparece ${dinheiro(isca.preco)}, mas é diária sem impostos: vale conferir o total lá.` : '';
+  const segundo = com.filter((o) => o !== m && o !== isca && (m.preco.estimado || !o.preco.estimado)).sort((a, b) => a.preco.valor - b.preco.valor)[0];
+  if (!segundo) return `O melhor preço é ${quando}.${alerta}`;
   const dif = segundo.preco.valor - m.preco.valor;
-  return dif < 1 ? `Mesmo preço ${em(m.site)} e ${em(segundo.site)}: ${quando}.` : `O melhor preço é ${quando}. ${em(segundo.site).replace(/^n/, 'N')} o mais barato sai ${dinheiro({ moeda: m.preco.moeda, valor: dif })} a mais.`;
+  return (dif < 1 ? `Mesmo preço ${em(m.site)} e ${em(segundo.site)}: ${quando}.` : `O melhor preço é ${quando}. ${em(segundo.site).replace(/^n/, 'N')} o mais barato sai ${moeda({ moeda: m.preco.moeda, valor: dif })} a mais.`) + alerta;
 }
 
 // O que os hóspedes dizem, em uma frase cada.
@@ -89,11 +96,11 @@ function secaoHotel(h, i, p, cfg) {
   const mapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${h.nome} ${endereco || p.cidade}`)}`;
   const comod = [...new Set(h.ofertas.flatMap((o) => o.comodidades || []))].slice(0, 12);
   const menor = h.janelas?.length > 1 ? Math.min(...h.janelas.map((j) => j.preco.valor)) : null;
-  return `<section class="hotel"><div class="topo"><div><h3>${i + 1}. ${esc(h.nome)}</h3><div>${estrelas(h, cfg)}</div>
+  return `<section class="hotel"><div class="topo"><div><h3>${i + 1}. ${esc(h.nome)}</h3><div>${estrelas(h, p, cfg)}</div>
 <div>${esc(endereco || 'Endereço não encontrado')} (${link(mapa, 'ver no mapa')})</div></div><div class="pontos">${n1(h.pontos)}</div></div>
 ${h.fotos.length ? `<div class="fotos ${h.fotos.length === 1 ? 'uma' : ''}">${h.fotos.map((f) => `<img src="${esc(f)}">`).join('')}</div>` : '<p class="leve">Não consegui baixar fotos deste hotel.</p>'}
 <table><tr><th>Site</th><th>Nota</th><th>Reviews</th><th>Melhor preço, ${noites(p.noites)}</th><th>Datas</th><th>Notas por categoria</th></tr>
-${h.ofertas.map((o) => `<tr><td>${link(o.urlDatas || o.url, o.site)}${o.nome !== h.nome ? `<br><span class="leve">${esc(o.nome)}</span>` : ''}</td><td>${n1(o.nota)}</td><td>${mil(o.reviews)}</td><td>${h.maisBarato === o ? `<b>${dinheiro(o.preco)}</b>` : dinheiro(o.preco)}</td><td>${o.preco ? periodo(o) : ''}</td><td class="leve">${Object.entries(o.subnotas || {}).map(([k, v]) => `${esc(k)} ${n1(v)}`).join(', ') || 'sem dado'}</td></tr>`).join('')}</table>
+${h.ofertas.map((o) => `<tr><td>${link(o.urlDatas || o.url, o.site)}${o.nome !== h.nome ? `<br><span class="leve">${esc(o.nome)}</span>` : ''}</td><td>${n1(o.nota)}</td><td>${mil(o.reviews)}</td><td>${h.maisBarato === o ? `<b>${comOriginal(o.preco)}</b>` : comOriginal(o.preco)}</td><td>${o.preco ? periodo(o) : ''}</td><td class="leve">${Object.entries(o.subnotas || {}).map(([k, v]) => `${esc(k)} ${n1(v)}`).join(', ') || 'sem dado'}</td></tr>`).join('')}</table>
 <p>${esc(ondeReservar(h))}</p>
 ${menor != null ? `<h4>Preço por data (o menor entre os sites)</h4><div class="datas">${h.janelas.map((j) => `<span class="${j.preco.valor === menor ? 'melhor' : ''}">${periodo(j)}: ${dinheiro(j.preco)} <span class="leve">${esc(j.site)}</span></span>`).join('')}</div>` : ''}
 <h4>Café da manhã</h4><p>${esc(sobreCafe(h))}</p>${citacoes(h.cafe.comentarios)}
@@ -103,17 +110,16 @@ ${comod.length ? `<h4>Comodidades</h4><p>${comod.map(esc).join(', ')}</p>` : ''}
 }
 
 function blocoHotel(p, cfg) {
-  const sites = [...new Set(p.hoteis.flatMap((h) => h.ofertas.map((o) => o.site)))].sort();
   const desc = Object.entries(p.descartes).map(([k, v]) => `${v} por ${k}`).join(', ');
   const quando = p.flex
     ? `${noites(p.noites)} em qualquer data entre ${data(p.entrada)} e ${data(p.saida)}. Testei ${p.janelas.length} períodos: ${p.janelas.map(periodo).join('; ')}.`
     : `${data(p.entrada)} a ${data(p.saida)}, ${noites(p.noites)}.`;
   return `<div class="bloco"><h2>Hotéis em ${esc(p.cidade)}</h2><p>${quando} ${p.adultos} adulto(s), ${p.quartos} quarto(s).</p>${avisos(p.avisos)}
 ${p.hoteis.length ? `${veredito(p)}
-<table><tr><th>#</th><th>Hotel</th><th>Pontos</th><th>Nota</th><th>Café</th><th>Local</th>${sites.map((s) => `<th>${esc(s)}</th>`).join('')}</tr>
-${p.hoteis.map((h, i) => `<tr><td>${i + 1}</td><td>${esc(h.nome)}</td><td><b>${n1(h.pontos)}</b></td><td>${n1(h.nota)}</td><td>${n1(h.cafe.nota)}</td><td>${n1(h.local.nota)}</td>${sites.map((s) => { const o = h.ofertas.find((x) => x.site === s); const t = o ? dinheiro(o.preco) : 'não achei'; return `<td>${o && h.maisBarato === o ? `<b>${t}</b>` : t}</td>`; }).join('')}</tr>`).join('')}</table>
-<p class="leve">Pontos: avaliação 40%, preço 30%, café 15%, localização 15%. Sem dado de café ou localização, vale a nota geral do hotel. A nota do café vem dos comentários lidos (precisa de pelo menos 3). Preço com * foi estimado porque o site não mostrou o total. Confira o valor final, com taxas, antes de reservar.</p>` : '<p>Nenhum hotel passou nos filtros.</p>'}
-<p class="leve">Filtros: só hotéis, ${cfg.minEstrelas}+ estrelas, mínimo de ${cfg.minReviews} reviews em cada site.${desc ? ` Anúncios descartados: ${desc}.` : ''}</p></div>${p.hoteis.map((h, i) => secaoHotel(h, i, p, cfg)).join('')}`;
+<table><tr><th>#</th><th>Hotel</th><th>Pontos</th><th>Nota</th><th>Café</th><th>Local</th><th>Melhor preço</th><th>Onde</th><th>Datas</th><th>Sites</th></tr>
+${p.hoteis.map((h, i) => { const o = h.maisBarato; return `<tr><td>${i + 1}</td><td>${esc(h.nome)}${h.estrelas ? ` <span class="leve">${String(h.estrelas).replace('.', ',')}★</span>` : ''}</td><td><b>${n1(h.pontos)}</b></td><td>${n1(h.nota)}</td><td>${n1(h.cafe.nota)}</td><td>${n1(h.local.nota)}</td><td><b>${o ? dinheiro(o.preco) : 'sem preço'}</b></td><td>${o ? esc(o.site) : ''}</td><td>${o ? periodo(o) : ''}</td><td>${h.ofertas.length}</td></tr>`; }).join('')}</table>
+<p class="leve">Pontos: avaliação 40%, preço 30%, café 15%, localização 15%. Sem dado de café ou localização, vale a nota geral do hotel. A nota do café vem dos comentários lidos (precisa de pelo menos 3). Preço com * é a diária vezes as noites, porque o site não mostrou o total (na Agoda e na Priceline costuma vir sem impostos). Preço com ≈ foi convertido de outra moeda. Confira o valor final, com taxas, antes de reservar.</p>` : '<p>Nenhum hotel passou nos filtros.</p>'}
+<p class="leve">Filtros: só hotéis, ${p.estrelas ?? cfg.minEstrelas}+ estrelas${(p.estrelas ?? cfg.minEstrelas) < 4 ? ` (abaixo de 4 estrelas só com nota ${n1(cfg.notaMinEconomico)} ou mais)` : ''}, mínimo de ${cfg.minReviews} reviews em cada site.${desc ? ` Anúncios descartados: ${desc}.` : ''}</p></div>${p.hoteis.map((h, i) => secaoHotel(h, i, p, cfg)).join('')}`;
 }
 
 function blocoVoo(p) {
@@ -137,8 +143,10 @@ function resumo(resultados) {
   }).join('')}</table>`;
 }
 
-function montarHtml(resultados, cfg) {
-  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Relatório de viagem</title><style>${CSS}</style><body class="${resumo(resultados) ? '' : 'direto'}"><h1>Relatório de viagem</h1><p class="leve">Pesquisado em ${esc(new Date().toLocaleString('pt-BR'))}. Preços mudam o tempo todo.</p>${resumo(resultados)}${resultados.map((r) => (r.tipo === 'voo' ? blocoVoo(r) : blocoHotel(r, cfg))).join('')}</body></html>`;
+function montarHtml(resultados, cfg, cambio = { taxas: {}, usadas: new Set() }) {
+  const usadas = [...cambio.usadas].map((m) => `1 ${m} = ${cambio.taxas[m].toLocaleString('pt-BR', { style: 'currency', currency: cfg.moeda })}`);
+  const nota = [usadas.length ? `Câmbio usado (${cambio.fonte}): ${usadas.join(', ')}. O cartão pode cobrar outra taxa e IOF.` : '', cambio.erro || ''].filter(Boolean).join(' ');
+  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Relatório de viagem</title><style>${CSS}</style><body class="${resumo(resultados) ? '' : 'direto'}"><h1>Relatório de viagem</h1><p class="leve">Pesquisado em ${esc(new Date().toLocaleString('pt-BR'))}. Preços mudam o tempo todo. ${esc(nota)}</p>${resumo(resultados)}${resultados.map((r) => (r.tipo === 'voo' ? blocoVoo(r) : blocoHotel(r, cfg))).join('')}</body></html>`;
 }
 
 // Usa o Edge ou o Chrome do computador, fora da sessão do Linken Sphere.

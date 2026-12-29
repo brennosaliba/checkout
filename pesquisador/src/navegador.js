@@ -84,23 +84,51 @@ class Navegador {
 
   // Texto, link, foto e campos marcados (data-testid e afins) de cada elemento.
   async extrair(pagina, seletor) {
-    const itens = await pagina.locator(seletor).evaluateAll((els) => els.map((el) => {
-      const campos = {};
-      for (const f of el.querySelectorAll('[data-testid],[data-test-id],[data-stid]')) {
-        const k = f.getAttribute('data-testid') || f.getAttribute('data-test-id') || f.getAttribute('data-stid');
-        if (!(k in campos)) campos[k] = f.innerText || f.getAttribute('aria-label') || '';
-      }
-      return {
-        texto: el.innerText || '',
-        rotulos: [...el.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label')).join('\n'),
-        ocultos: [...el.querySelectorAll('.is-visually-hidden')].map((x) => x.textContent).join('\n'),
-        titulo: el.querySelector('[data-testid="title"], h3')?.textContent || '',
-        titulos: [...el.querySelectorAll('h3, h4')].map((x) => x.textContent),
-        link: el.querySelector('a[href]')?.href || '',
-        foto: el.querySelector('img[src^="http"]')?.src || '',
-        campos,
+    return this.coletar(pagina, { seletor });
+  }
+
+  // Plano B quando o seletor do cartão não existe mais: acha os links de hotel e sobe
+  // até o menor bloco que tem preço. Esse bloco é o cartão.
+  async extrairPorLink(pagina, hrefRe) {
+    return this.coletar(pagina, { href: hrefRe.source });
+  }
+
+  async coletar(pagina, opcoes) {
+    const itens = await pagina.evaluate(({ seletor, href }) => {
+      const ler = (el, link) => {
+        const campos = {};
+        for (const f of el.querySelectorAll('[data-testid],[data-test-id],[data-stid],[data-selenium],[data-element-name]')) {
+          for (const at of ['data-testid', 'data-test-id', 'data-stid', 'data-selenium', 'data-element-name']) {
+            const k = f.getAttribute(at);
+            if (k && !(k in campos)) campos[k] = f.innerText || f.getAttribute('aria-label') || '';
+          }
+        }
+        return {
+          texto: el.innerText || '',
+          rotulos: [...el.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label')).join('\n'),
+          ocultos: [...el.querySelectorAll('.is-visually-hidden')].map((x) => x.textContent).join('\n'),
+          titulo: el.querySelector('[data-testid="title"], h3')?.textContent || '',
+          titulos: [...el.querySelectorAll('h2, h3, h4')].map((x) => x.textContent),
+          link: link || el.querySelector('a[href]')?.href || el.closest('a[href]')?.href || '',
+          foto: el.querySelector('img[src^="http"]')?.src || '',
+          campos,
+        };
       };
-    }));
+      if (seletor) return [...document.querySelectorAll(seletor)].map((el) => ler(el));
+      const re = new RegExp(href, 'i');
+      const moeda = /(R\$|US\$|\$|€|£|BRL|USD)\s*\d/;
+      const [vistos, saida] = [new Set(), []];
+      for (const a of document.querySelectorAll('a[href]')) {
+        const chave = a.href.split('?')[0];
+        if (!re.test(a.href) || vistos.has(chave)) continue;
+        let el = a;
+        for (let i = 0; i < 7 && el && !moeda.test(el.innerText || ''); i++) el = el.parentElement;
+        if (!el || el === document.body || !moeda.test(el.innerText || '') || el.innerText.length > 2500 || vistos.has(el)) continue;
+        vistos.add(chave); vistos.add(el);
+        saida.push(ler(el, a.href));
+      }
+      return saida;
+    }, opcoes);
     return itens.map((i) => ({ ...i, texto: limpar(i.texto), titulo: limpar(i.titulo) }));
   }
 
@@ -127,11 +155,12 @@ class Navegador {
             reviews: Number(o.aggregateRating?.reviewCount || o.aggregateRating?.ratingCount) || null,
             estrelas: Number(o.starRating?.ratingValue ?? o.starRating) || null,
             fotos: [].concat(o.image || []).map((x) => (typeof x === 'string' ? x : x?.url)).filter(Boolean),
+            textos: [].concat(o.review || []).map((r) => limpar(r?.reviewBody || r?.description || '')).filter(Boolean),
           };
         }
       }
     }
-    return { fotos: [] };
+    return { fotos: [], textos: [] };
   }
 
   // Baixa pela própria sessão, para usar a mesma conexão do navegador.
